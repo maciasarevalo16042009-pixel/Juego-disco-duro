@@ -1,0 +1,2725 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>HDD LAB: Explora el Disco Duro — Simulador Educativo 3D</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+  <!-- Three.js r128 + OrbitControls (CDN confiable) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            lab: {
+              bg: '#eef3f8',
+              grid: '#d5e1ed',
+              surface: '#ffffff',
+              border: '#cbd5e1',
+              cyan: '#0284c7',
+              cyanLight: '#e0f2fe',
+              orange: '#f97316',
+              orangeLight: '#ffedd5',
+              emerald: '#10b981',
+              violet: '#7c3aed',
+              dark: '#0f172a'
+            }
+          },
+          boxShadow: {
+            'lab': '0 4px 20px -2px rgba(15, 23, 42, 0.08), 0 2px 6px -1px rgba(15, 23, 42, 0.04)',
+            'lab-lg': '0 12px 32px -4px rgba(15, 23, 42, 0.14)',
+            'tinker': '0 3px 0 0 rgba(15, 23, 42, 0.15)'
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      background-color: #eef3f8;
+      color: #0f172a;
+      overflow-x: hidden;
+      user-select: none;
+    }
+
+    /* Fondo tipo plano de trabajo técnico para vistas 2D */
+    .workplane-bg {
+      background-color: #eef3f8;
+      background-image:
+        linear-gradient(to right, rgba(14, 116, 144, 0.08) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(14, 116, 144, 0.08) 1px, transparent 1px),
+        linear-gradient(to right, rgba(14, 116, 144, 0.16) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(14, 116, 144, 0.16) 1px, transparent 1px);
+      background-size: 20px 20px, 20px 20px, 100px 100px, 100px 100px;
+    }
+
+    /* Botones estilo Tinkercad con relieve sutil */
+    .btn-tinker {
+      transition: all 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+      box-shadow: 0 2px 0 0 rgba(15, 23, 42, 0.14);
+    }
+    .btn-tinker:hover:not(:disabled) {
+      transform: translateY(-1px);
+      box-shadow: 0 4px 0 0 rgba(15, 23, 42, 0.16);
+    }
+    .btn-tinker:active:not(:disabled) {
+      transform: translateY(1px);
+      box-shadow: 0 1px 0 0 rgba(15, 23, 42, 0.14);
+    }
+
+    /* Etiquetas 3D proyectadas en pantalla */
+    .label-3d {
+      position: absolute;
+      transform: translate(-50%, -100%);
+      pointer-events: auto;
+      cursor: pointer;
+      transition: opacity 0.2s ease, transform 0.15s ease, background-color 0.2s ease;
+      z-index: 15;
+    }
+    .label-3d:hover {
+      transform: translate(-50%, -105%) scale(1.05);
+      z-index: 25;
+    }
+    .label-3d::after {
+      content: '';
+      position: absolute;
+      left: 50%;
+      bottom: -6px;
+      transform: translateX(-50%);
+      border-width: 6px 5px 0;
+      border-style: solid;
+      border-color: currentColor transparent transparent transparent;
+    }
+
+    /* Scrollbar limpio y moderno */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #f1f5f9;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+
+    /* Animaciones de pulso y flotación */
+    @keyframes pulse-ring {
+      0% { transform: scale(0.95); opacity: 0.8; }
+      50% { transform: scale(1.04); opacity: 1; }
+      100% { transform: scale(0.95); opacity: 0.8; }
+    }
+    .animate-pulse-slow {
+      animation: pulse-ring 2.4s infinite ease-in-out;
+    }
+
+    @keyframes popIn {
+      0% { opacity: 0; transform: scale(0.92) translateY(8px); }
+      100% { opacity: 1; transform: scale(1) translateY(0); }
+    }
+    .animate-pop-in {
+      animation: popIn 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    /* Drag & Drop estilos */
+    .draggable-piece {
+      touch-action: none;
+      cursor: grab;
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+    .draggable-piece:active {
+      cursor: grabbing;
+    }
+    .drop-zone {
+      transition: all 0.2s ease;
+    }
+    .drop-zone.drag-over {
+      background-color: rgba(2, 132, 199, 0.18);
+      border-color: #0284c7;
+      transform: scale(1.03);
+    }
+    .drop-zone.completed {
+      border-style: solid;
+      border-color: #10b981;
+      background-color: rgba(16, 185, 129, 0.12);
+    }
+    .drop-zone.error-shake {
+      animation: shake 0.4s cubic-bezier(.36,.07,.19,.97) both;
+      border-color: #ef4444 !important;
+      background-color: rgba(239, 68, 68, 0.15) !important;
+    }
+
+    @keyframes shake {
+      10%, 90% { transform: translate3d(-2px, 0, 0); }
+      20%, 80% { transform: translate3d(4px, 0, 0); }
+      30%, 50%, 70% { transform: translate3d(-6px, 0, 0); }
+      40%, 60% { transform: translate3d(6px, 0, 0); }
+    }
+
+    #three-container canvas {
+      display: block;
+      width: 100% !important;
+      height: 100% !important;
+      outline: none;
+    }
+  </style>
+</head>
+<body class="min-h-screen lg:h-screen lg:overflow-hidden flex flex-col font-sans text-slate-800">
+
+  <!-- ==================== 1. BARRA SUPERIOR (TOPBAR) ==================== -->
+  <header class="bg-white border-b border-slate-200 px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2 z-30 shadow-sm shrink-0">
+    <!-- Logo y Título -->
+    <div class="flex items-center gap-2.5">
+      <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-500 to-blue-700 flex items-center justify-center shadow-md text-white shrink-0">
+        <!-- SVG Logo HDD Lab -->
+        <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <rect x="3" y="2" width="18" height="20" rx="3" stroke="currentColor" fill="rgba(255,255,255,0.12)"/>
+          <circle cx="12" cy="10" r="5" stroke="currentColor"/>
+          <circle cx="12" cy="10" r="1.5" fill="currentColor"/>
+          <path d="M16 17L12.5 11.5" stroke="#fb923c" stroke-width="2.2" stroke-linecap="round"/>
+          <circle cx="16.5" cy="17.5" r="1.5" fill="#fb923c" stroke="none"/>
+        </svg>
+      </div>
+      <div>
+        <div class="flex items-center gap-2">
+          <h1 class="font-extrabold text-sm sm:text-base md:text-lg tracking-tight text-slate-900 leading-none">
+            HDD LAB: <span class="text-sky-600">EXPLORA EL DISCO DURO</span>
+          </h1>
+          <span class="hidden md:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-orange-100 text-orange-700 border border-orange-200">
+            3D WORKSPACE
+          </span>
+        </div>
+        <p class="text-[11px] text-slate-500 hidden sm:block mt-0.5">Laboratorio Virtual Interactivo de Almacenamiento Magnético</p>
+      </div>
+    </div>
+
+    <!-- Indicador Global de Progreso y Puntos -->
+    <div class="flex items-center gap-2 sm:gap-4 order-3 lg:order-2 w-full lg:w-auto justify-between lg:justify-center bg-slate-50 lg:bg-transparent px-3 py-1.5 lg:p-0 rounded-xl border lg:border-0 border-slate-200">
+      <div class="flex items-center gap-2.5 flex-1 lg:flex-initial">
+        <span class="text-xs font-semibold text-slate-600 whitespace-nowrap">Progreso:</span>
+        <div class="w-28 sm:w-36 h-2.5 bg-slate-200 rounded-full overflow-hidden p-0.5">
+          <div id="global-progress-bar" class="h-full bg-gradient-to-r from-sky-500 to-emerald-500 rounded-full transition-all duration-500" style="width: 0%"></div>
+        </div>
+        <span id="global-progress-text" class="text-xs font-mono font-bold text-slate-700">0%</span>
+      </div>
+
+      <div class="h-4 w-px bg-slate-300 hidden sm:block"></div>
+
+      <div class="flex items-center gap-1.5 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-lg">
+        <svg class="w-4 h-4 text-amber-500" viewBox="0 0 24 24" fill="currentColor">
+          <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/>
+        </svg>
+        <span id="total-score" class="font-mono font-bold text-xs sm:text-sm text-amber-800">0 Pts</span>
+      </div>
+    </div>
+
+    <!-- Botones de Utilidad -->
+    <div class="flex items-center gap-1.5 sm:gap-2 order-2 lg:order-3">
+      <!-- Botón Logros / Resultados Finales -->
+      <button id="btn-achievements" onclick="openAchievementsModal()" class="btn-tinker flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold cursor-pointer" title="Ver medallas y certificación">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="8" r="6"/>
+          <path d="M15.477 12.89L17 22l-5-3-5 3 1.523-9.11"/>
+        </svg>
+        <span class="hidden sm:inline">Logros</span>
+        <span id="badge-count-pill" class="bg-white/20 px-1.5 py-0.2 rounded-full font-mono text-[11px]">0/4</span>
+      </button>
+
+      <!-- Botón Sonido -->
+      <button id="btn-sound" onclick="toggleSound()" class="btn-tinker p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 cursor-pointer" title="Activar/Desactivar sonido">
+        <svg id="icon-sound-on" class="w-4 h-4 text-sky-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+          <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+          <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+        </svg>
+        <svg id="icon-sound-off" class="w-4 h-4 text-slate-400 hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+          <line x1="23" y1="9" x2="17" y2="15"/>
+          <line x1="17" y1="9" x2="23" y2="15"/>
+        </svg>
+      </button>
+
+      <!-- Botón Ayuda -->
+      <button onclick="openHelpModal()" class="btn-tinker p-2 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 cursor-pointer" title="Guía del Laboratorio">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="10"/>
+          <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/>
+          <line x1="12" y1="17" x2="12.01" y2="17"/>
+        </svg>
+      </button>
+
+      <!-- Botón Reiniciar -->
+      <button onclick="openResetModal()" class="btn-tinker p-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 cursor-pointer" title="Reiniciar progreso">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+          <path d="M3 3v5h5"/>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- ==================== CONTENEDOR PRINCIPAL ==================== -->
+  <main class="flex-1 flex flex-col lg:flex-row overflow-hidden relative">
+
+    <!-- ==================== 2. PANEL IZQUIERDO (MODOS Y MEDALLAS) ==================== -->
+    <aside class="w-full lg:w-64 xl:w-72 bg-white border-b lg:border-b-0 lg:border-r border-slate-200 p-3 flex flex-col justify-between gap-3 shrink-0 z-20 overflow-y-auto">
+      <div>
+        <div class="flex items-center justify-between mb-2 px-1">
+          <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Modos de Laboratorio</span>
+          <span class="text-[10px] font-mono bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded">4 Módulos</span>
+        </div>
+
+        <!-- Botones de Modos -->
+        <nav class="grid grid-cols-2 lg:grid-cols-1 gap-2" aria-label="Modos de juego">
+          <!-- Modo 1 -->
+          <button id="nav-mode-explore" onclick="switchMode('explore')" class="mode-btn active group flex items-center gap-2.5 p-2.5 rounded-xl border-2 text-left transition-all cursor-pointer bg-sky-50 border-sky-500 text-sky-900 shadow-sm">
+            <div class="w-9 h-9 rounded-lg bg-sky-500 text-white flex items-center justify-center shrink-0 shadow-sm">
+              <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
+                <polyline points="3.27 6.96 12 12.01 20.73 6.96"/>
+                <line x1="12" y1="22.08" x2="12" y2="12"/>
+              </svg>
+            </div>
+            <div class="min-w-0">
+              <div class="text-xs font-bold truncate">1. Exploración Libre</div>
+              <div class="text-[10px] text-slate-500 truncate">Inspecciona el HDD en 3D</div>
+            </div>
+          </button>
+
+          <!-- Modo 2 -->
+          <button id="nav-mode-assemble" onclick="switchMode('assemble')" class="mode-btn group flex items-center gap-2.5 p-2.5 rounded-xl border-2 border-slate-200 hover:border-orange-300 hover:bg-orange-50/50 text-left transition-all cursor-pointer bg-white">
+            <div class="w-9 h-9 rounded-lg bg-orange-500 text-white flex items-center justify-center shrink-0 shadow-sm">
+              <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>
+              </svg>
+            </div>
+            <div class="min-w-0">
+              <div class="text-xs font-bold text-slate-800 truncate">2. Arma el Disco Duro</div>
+              <div class="text-[10px] text-slate-500 truncate">Ensamblaje Drag & Drop</div>
+            </div>
+          </button>
+
+          <!-- Modo 3 -->
+          <button id="nav-mode-quiz" onclick="switchMode('quiz')" class="mode-btn group flex items-center gap-2.5 p-2.5 rounded-xl border-2 border-slate-200 hover:border-violet-300 hover:bg-violet-50/50 text-left transition-all cursor-pointer bg-white">
+            <div class="w-9 h-9 rounded-lg bg-violet-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+              <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="12" cy="12" r="10"/>
+                <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/>
+                <line x1="12" y1="17" x2="12.01" y2="17"/>
+              </svg>
+            </div>
+            <div class="min-w-0">
+              <div class="text-xs font-bold text-slate-800 truncate">3. Identifica Piezas</div>
+              <div class="text-[10px] text-slate-500 truncate">Desafío Quiz 3D (10 preg.)</div>
+            </div>
+          </button>
+
+          <!-- Modo 4 -->
+          <button id="nav-mode-sim" onclick="switchMode('sim')" class="mode-btn group flex items-center gap-2.5 p-2.5 rounded-xl border-2 border-slate-200 hover:border-emerald-300 hover:bg-emerald-50/50 text-left transition-all cursor-pointer bg-white">
+            <div class="w-9 h-9 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+              <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <polygon points="5 3 19 12 5 21 5 3"/>
+              </svg>
+            </div>
+            <div class="min-w-0">
+              <div class="text-xs font-bold text-slate-800 truncate">4. Lab Funcionamiento</div>
+              <div class="text-[10px] text-slate-500 truncate">Simulación Lectura/Escritura</div>
+            </div>
+          </button>
+        </nav>
+      </div>
+
+      <!-- Tarjeta de Medallas en Tiempo Real -->
+      <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Medallas del Lab</span>
+          <button onclick="openAchievementsModal()" class="text-[11px] font-semibold text-sky-600 hover:underline cursor-pointer">Detalles</button>
+        </div>
+        <div class="grid grid-cols-4 lg:grid-cols-2 gap-2">
+          <!-- Medalla 1: Explorador -->
+          <div id="badge-card-explorer" class="flex flex-col items-center text-center p-2 rounded-xl bg-white border border-slate-200 opacity-55 transition-all" title="Descubre los 7 componentes del HDD">
+            <div class="w-8 h-8 rounded-full bg-sky-100 text-sky-600 flex items-center justify-center mb-1">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+              </svg>
+            </div>
+            <span class="text-[10px] font-bold text-slate-700 leading-tight">EXPLORADOR</span>
+            <span id="badge-sub-explorer" class="text-[9px] font-mono text-slate-400">0/7 piezas</span>
+          </div>
+
+          <!-- Medalla 2: Técnico -->
+          <div id="badge-card-technician" class="flex flex-col items-center text-center p-2 rounded-xl bg-white border border-slate-200 opacity-55 transition-all" title="Completa el montaje del HDD">
+            <div class="w-8 h-8 rounded-full bg-orange-100 text-orange-600 flex items-center justify-center mb-1">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>
+              </svg>
+            </div>
+            <span class="text-[10px] font-bold text-slate-700 leading-tight">TÉCNICO</span>
+            <span id="badge-sub-technician" class="text-[9px] font-mono text-slate-400">Pendiente</span>
+          </div>
+
+          <!-- Medalla 3: Experto HDD -->
+          <div id="badge-card-expert" class="flex flex-col items-center text-center p-2 rounded-xl bg-white border border-slate-200 opacity-55 transition-all" title="Completa el cuestionario de 10 preguntas">
+            <div class="w-8 h-8 rounded-full bg-violet-100 text-violet-600 flex items-center justify-center mb-1">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                <path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/>
+              </svg>
+            </div>
+            <span class="text-[10px] font-bold text-slate-700 leading-tight">EXPERTO HDD</span>
+            <span id="badge-sub-expert" class="text-[9px] font-mono text-slate-400">Pendiente</span>
+          </div>
+
+          <!-- Medalla 4: Ingeniero Digital -->
+          <div id="badge-card-engineer" class="flex flex-col items-center text-center p-2 rounded-xl bg-white border border-slate-200 opacity-55 transition-all" title="Completa las 4 actividades del laboratorio">
+            <div class="w-8 h-8 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mb-1">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
+              </svg>
+            </div>
+            <span class="text-[10px] font-bold text-slate-700 leading-tight">INGENIERO</span>
+            <span id="badge-sub-engineer" class="text-[9px] font-mono text-slate-400">0/4 logros</span>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- ==================== 3. ÁREA CENTRAL (ESPACIO DE TRABAJO 3D Y DINÁMICO) ==================== -->
+    <section class="flex-1 relative min-h-[430px] lg:min-h-0 flex flex-col overflow-hidden bg-[#eef3f8]">
+
+      <!-- ===== CONTENEDOR ESCENA 3D (MODOS 1, 3 Y 4) ===== -->
+      <div id="workspace-3d" class="relative w-full h-full flex-1">
+        <!-- Canvas Three.js -->
+        <div id="three-container" class="w-full h-full cursor-grab active:cursor-grabbing"></div>
+
+        <!-- Capa de Etiquetas 3D Proyectadas -->
+        <div id="labels-layer" class="absolute inset-0 pointer-events-none overflow-hidden"></div>
+
+        <!-- Cubo / Controles de Vista Estilo Tinkercad (Esquina Superior Izquierda) -->
+        <div class="absolute top-3 left-3 z-20 flex flex-col gap-1.5">
+          <div class="bg-white/95 backdrop-blur-md border border-slate-200 rounded-2xl p-1.5 shadow-lab flex flex-col gap-1">
+            <span class="text-[9px] font-mono font-bold uppercase text-center text-slate-400 px-1">Vistas 3D</span>
+            <button onclick="setCameraPreset('iso')" class="btn-tinker px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-sky-100 hover:text-sky-700 text-[11px] font-semibold text-slate-700 cursor-pointer flex items-center gap-1.5" title="Vista Isométrica">
+              <span class="w-2 h-2 rounded-full bg-sky-500"></span> Isométrica
+            </button>
+            <button onclick="setCameraPreset('top')" class="btn-tinker px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-sky-100 hover:text-sky-700 text-[11px] font-semibold text-slate-700 cursor-pointer flex items-center gap-1.5" title="Vista Superior">
+              <span class="w-2 h-2 rounded-full bg-emerald-500"></span> Superior
+            </button>
+            <button onclick="setCameraPreset('bottom')" class="btn-tinker px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-sky-100 hover:text-sky-700 text-[11px] font-semibold text-slate-700 cursor-pointer flex items-center gap-1.5" title="Ver Circuito PCB Inferior">
+              <span class="w-2 h-2 rounded-full bg-violet-500"></span> Inferior (PCB)
+            </button>
+            <button onclick="setCameraPreset('sata')" class="btn-tinker px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-sky-100 hover:text-sky-700 text-[11px] font-semibold text-slate-700 cursor-pointer flex items-center gap-1.5" title="Ver Conectores SATA">
+              <span class="w-2 h-2 rounded-full bg-orange-500"></span> Conectores
+            </button>
+          </div>
+
+          <!-- Controles de Zoom y Auto-rotación -->
+          <div class="bg-white/95 backdrop-blur-md border border-slate-200 rounded-2xl p-1.5 shadow-lab flex items-center justify-around gap-1">
+            <button onclick="zoomCamera(-1.3)" class="btn-tinker p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer" title="Acercar Zoom">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            </button>
+            <button onclick="zoomCamera(1.3)" class="btn-tinker p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer" title="Alejar Zoom">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            </button>
+            <button id="btn-autorotate" onclick="toggleAutoRotate()" class="btn-tinker p-2 rounded-xl bg-slate-100 hover:bg-sky-100 text-slate-700 cursor-pointer" title="Rotación automática">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.5 2v6h-6M2.5 22v-6h6M2 11.5a10 10 0 0 1 18.8-4.3M22 12.5a10 10 0 0 1-18.8 4.2"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Barra de Herramientas 3D Superior Derecha (Vista Explosionada & Etiquetas) -->
+        <div id="toolbar-3d-actions" class="absolute top-3 right-3 z-20 flex flex-wrap justify-end gap-2">
+          <button id="btn-toggle-labels" onclick="toggleLabels()" class="btn-tinker flex items-center gap-1.5 px-3 py-2 rounded-xl bg-sky-600 text-white text-xs font-bold shadow-lab cursor-pointer">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/>
+              <line x1="7" y1="7" x2="7.01" y2="7"/>
+            </svg>
+            <span>Etiquetas: ON</span>
+          </button>
+
+          <button id="btn-explode" onclick="toggleExplodedView()" class="btn-tinker flex items-center gap-1.5 px-3 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold shadow-lab cursor-pointer">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/>
+              <line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/>
+            </svg>
+            <span id="btn-explode-text">Vista Explosionada</span>
+          </button>
+        </div>
+
+        <!-- ===== OVERLAY MODO 3: IDENTIFICA EL COMPONENTE (QUIZ 3D) ===== -->
+        <div id="overlay-quiz" class="hidden absolute inset-x-3 bottom-3 sm:inset-x-auto sm:right-3 sm:bottom-3 sm:w-96 z-20 bg-white/95 backdrop-blur-md border-2 border-violet-200 rounded-2xl p-4 shadow-lab-lg animate-pop-in">
+          <div id="quiz-active-content">
+            <div class="flex items-center justify-between mb-2">
+              <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-violet-100 text-violet-700">
+                <span class="w-2 h-2 rounded-full bg-violet-600 animate-ping"></span>
+                DESAFÍO QUIZ 3D
+              </span>
+              <span id="quiz-progress-badge" class="font-mono text-xs font-bold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-lg">Pregunta 1/10</span>
+            </div>
+
+            <!-- Barra progreso quiz -->
+            <div class="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden mb-3">
+              <div id="quiz-progress-bar" class="h-full bg-violet-600 transition-all duration-300" style="width: 10%"></div>
+            </div>
+
+            <p id="quiz-question-text" class="text-xs sm:text-sm font-bold text-slate-800 mb-3 leading-snug">
+              ¿Qué componente permite posicionar el cabezal de lectura y escritura?
+            </p>
+
+            <!-- Opciones A, B, C, D -->
+            <div id="quiz-options-container" class="space-y-1.5 mb-3"></div>
+
+            <!-- Explicación educativa post-respuesta -->
+            <div id="quiz-feedback-box" class="hidden p-2.5 rounded-xl text-xs mb-3 border"></div>
+
+            <div class="flex items-center justify-between">
+              <span id="quiz-score-label" class="text-xs font-mono font-bold text-violet-700">Aciertos: 0</span>
+              <button id="btn-quiz-next" onclick="nextQuizQuestion()" class="hidden btn-tinker px-4 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold cursor-pointer">
+                Siguiente →
+              </button>
+            </div>
+          </div>
+
+          <!-- Pantalla final del Quiz -->
+          <div id="quiz-final-content" class="hidden text-center py-2">
+            <div class="w-12 h-12 rounded-2xl bg-violet-100 text-violet-600 flex items-center justify-center mx-auto mb-2">
+              <svg class="w-7 h-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/>
+              </svg>
+            </div>
+            <h3 class="text-base font-extrabold text-slate-900">¡Cuestionario Completado!</h3>
+            <p id="quiz-final-summary" class="text-xs text-slate-600 mt-1 mb-3">Obtuviste 8 de 10 respuestas correctas.</p>
+            <div class="flex justify-center gap-2">
+              <button onclick="startQuiz()" class="btn-tinker px-3.5 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold cursor-pointer">
+                Repetir Quiz
+              </button>
+              <button onclick="switchMode('sim')" class="btn-tinker px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer">
+                Ir a Simulación →
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- ===== OVERLAY MODO 4: LABORATORIO DE FUNCIONAMIENTO ===== -->
+        <div id="overlay-sim" class="hidden absolute inset-x-3 bottom-3 sm:left-3 sm:right-auto sm:w-[430px] z-20 bg-white/95 backdrop-blur-md border-2 border-emerald-200 rounded-2xl p-4 shadow-lab-lg animate-pop-in">
+          <div class="flex items-center justify-between mb-3">
+            <div class="flex items-center gap-2">
+              <span id="sim-status-dot" class="w-2.5 h-2.5 rounded-full bg-slate-400"></span>
+              <h3 class="text-xs sm:text-sm font-extrabold text-slate-900 uppercase tracking-tight">Laboratorio de Operación</h3>
+            </div>
+            <span id="sim-state-tag" class="font-mono text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-600">EN REPOSO</span>
+          </div>
+
+          <!-- Botón Principal Iniciar/Detener Simulación -->
+          <button id="btn-toggle-sim" onclick="toggleSimulation()" class="btn-tinker w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 mb-3 cursor-pointer shadow-md">
+            <svg id="sim-play-icon" class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+            <span id="btn-toggle-sim-text">INICIAR SIMULACIÓN</span>
+          </button>
+
+          <!-- Selector de Operación -->
+          <div class="grid grid-cols-3 gap-1.5 mb-3">
+            <button id="sim-op-read" onclick="setSimOperation('read')" class="sim-op-btn py-1.5 px-2 rounded-lg text-[11px] font-bold border-2 border-sky-500 bg-sky-50 text-sky-800 cursor-pointer">
+              Lectura Datos
+            </button>
+            <button id="sim-op-write" onclick="setSimOperation('write')" class="sim-op-btn py-1.5 px-2 rounded-lg text-[11px] font-bold border border-slate-200 bg-white text-slate-600 hover:bg-orange-50 cursor-pointer">
+              Escritura Datos
+            </button>
+            <button id="sim-op-seek" onclick="setSimOperation('seek')" class="sim-op-btn py-1.5 px-2 rounded-lg text-[11px] font-bold border border-slate-200 bg-white text-slate-600 hover:bg-violet-50 cursor-pointer">
+              Búsqueda Pista
+            </button>
+          </div>
+
+          <!-- Telemetría Educativa en Vivo -->
+          <div class="grid grid-cols-3 gap-2 bg-slate-900 text-white p-2.5 rounded-xl font-mono">
+            <div>
+              <div class="text-[9px] text-slate-400">VELOCIDAD</div>
+              <div id="sim-telemetry-rpm" class="text-xs sm:text-sm font-bold text-emerald-400">0 RPM</div>
+            </div>
+            <div>
+              <div class="text-[9px] text-slate-400">CILINDRO / PISTA</div>
+              <div id="sim-telemetry-track" class="text-xs sm:text-sm font-bold text-sky-400">PARKED</div>
+            </div>
+            <div>
+              <div class="text-[9px] text-slate-400">FLUJO SATA</div>
+              <div id="sim-telemetry-rate" class="text-xs sm:text-sm font-bold text-orange-400">0 MB/s</div>
+            </div>
+          </div>
+          <p id="sim-educational-caption" class="text-[11px] text-slate-600 mt-2 leading-snug">
+            Pulsa <strong>INICIAR SIMULACIÓN</strong> para energizar el motor del husillo y observar el movimiento coordinado del brazo actuador.
+          </p>
+        </div>
+      </div>
+
+      <!-- ===== CONTENEDOR MODO 2: ARMA EL DISCO DURO (DRAG & DROP) ===== -->
+      <div id="workspace-assemble" class="hidden w-full h-full flex-1 workplane-bg p-3 sm:p-5 overflow-y-auto flex flex-col justify-between gap-4">
+        <!-- Cabecera del Desafío de Montaje -->
+        <div class="bg-white/95 backdrop-blur-sm border border-slate-200 rounded-2xl p-3 sm:p-4 shadow-lab flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div class="flex items-center gap-2">
+              <span class="px-2 py-0.5 rounded-md bg-orange-100 text-orange-700 font-mono text-[11px] font-bold">TALLER DE ENSAMBLAJE</span>
+              <h2 class="text-sm sm:text-base font-extrabold text-slate-900">Arma el Disco Duro Mecánico</h2>
+            </div>
+            <p class="text-xs text-slate-500 mt-0.5">Arrastra cada componente desde el banco de piezas hasta su posición correcta en el chasis esquemático.</p>
+          </div>
+
+          <div class="flex items-center gap-2 sm:gap-3">
+            <div class="bg-slate-100 px-3 py-1.5 rounded-xl text-xs font-mono font-bold text-slate-700">
+              Ensamblado: <span id="assemble-progress-text" class="text-orange-600">0/7</span>
+            </div>
+            <button onclick="showAssembleHint()" class="btn-tinker px-3 py-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-800 text-xs font-bold cursor-pointer flex items-center gap-1">
+              <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/></svg>
+              Pista
+            </button>
+            <button onclick="resetAssembleGame()" class="btn-tinker px-3 py-1.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-bold cursor-pointer">
+              Reiniciar
+            </button>
+          </div>
+        </div>
+
+        <!-- Tablero Principal de Ensamblaje (Esquema HDD + Banco de Piezas) -->
+        <div class="grid grid-cols-1 xl:grid-cols-12 gap-4 flex-1 items-stretch">
+
+          <!-- Plano Esquemático de Montaje (7 columnas) -->
+          <div class="xl:col-span-7 bg-white border-2 border-slate-300 rounded-2xl p-4 shadow-lab flex flex-col justify-between relative">
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-[11px] font-mono font-bold uppercase text-slate-400">Plano Técnico de Montaje — Unidad HDD 3.5"</span>
+              <span id="assemble-feedback-pill" class="text-xs font-semibold text-sky-700 bg-sky-50 px-2.5 py-0.5 rounded-full border border-sky-200">
+                Listo para ensamblar
+              </span>
+            </div>
+
+            <!-- Grid Esquemático Interactivo -->
+            <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 my-auto py-2">
+              <!-- Slot 1: Carcasa -->
+              <div data-target="carcasa" class="drop-zone min-h-[96px] rounded-xl border-2 border-dashed border-slate-300 bg-slate-50/80 p-2.5 flex flex-col items-center justify-center text-center relative">
+                <span class="text-[10px] font-mono uppercase text-slate-400 mb-1">1. Estructura Base</span>
+                <p class="text-[11px] font-semibold text-slate-600">Chasis protector de aluminio</p>
+              </div>
+
+              <!-- Slot 2: Motor del Husillo -->
+              <div data-target="motor" class="drop-zone min-h-[96px] rounded-xl border-2 border-dashed border-slate-300 bg-slate-50/80 p-2.5 flex flex-col items-center justify-center text-center relative">
+                <span class="text-[10px] font-mono uppercase text-slate-400 mb-1">2. Eje Central</span>
+                <p class="text-[11px] font-semibold text-slate-600">Motor rotatorio de alta precisión</p>
+              </div>
+
+              <!-- Slot 3: Platos Magnéticos -->
+              <div data-target="platos" class="drop-zone min-h-[96px] rounded-xl border-2 border-dashed border-slate-300 bg-slate-50/80 p-2.5 flex flex-col items-center justify-center text-center relative">
+                <span class="text-[10px] font-mono uppercase text-slate-400 mb-1">3. Medio de Almacenamiento</span>
+                <p class="text-[11px] font-semibold text-slate-600">Discos metálicos magnéticos</p>
+              </div>
+
+              <!-- Slot 4: Brazo Actuador -->
+              <div data-target="brazo" class="drop-zone min-h-[96px] rounded-xl border-2 border-dashed border-slate-300 bg-slate-50/80 p-2.5 flex flex-col items-center justify-center text-center relative">
+                <span class="text-[10px] font-mono uppercase text-slate-400 mb-1">4. Posicionador Mecánico</span>
+                <p class="text-[11px] font-semibold text-slate-600">Brazo móvil con bobina de voz</p>
+              </div>
+
+              <!-- Slot 5: Cabezal L/E -->
+              <div data-target="cabezal" class="drop-zone min-h-[96px] rounded-xl border-2 border-dashed border-slate-300 bg-slate-50/80 p-2.5 flex flex-col items-center justify-center text-center relative">
+                <span class="text-[10px] font-mono uppercase text-slate-400 mb-1">5. Transductor Magnético</span>
+                <p class="text-[11px] font-semibold text-slate-600">Punta de lectura y escritura</p>
+              </div>
+
+              <!-- Slot 6: Circuito PCB -->
+              <div data-target="pcb" class="drop-zone min-h-[96px] rounded-xl border-2 border-dashed border-slate-300 bg-slate-50/80 p-2.5 flex flex-col items-center justify-center text-center relative">
+                <span class="text-[10px] font-mono uppercase text-slate-400 mb-1">6. Control Electrónico</span>
+                <p class="text-[11px] font-semibold text-slate-600">Placa lógica inferior con chips</p>
+              </div>
+
+              <!-- Slot 7: Conectores SATA -->
+              <div data-target="sata" class="drop-zone col-span-2 sm:col-span-3 min-h-[84px] rounded-xl border-2 border-dashed border-slate-300 bg-slate-50/80 p-2.5 flex flex-col items-center justify-center text-center relative">
+                <span class="text-[10px] font-mono uppercase text-slate-400 mb-0.5">7. Interfaz Externa</span>
+                <p class="text-[11px] font-semibold text-slate-600">Puertos de datos (7 pines) y energía (15 pines)</p>
+              </div>
+            </div>
+
+            <!-- Banner de Victoria de Montaje -->
+            <div id="assemble-complete-banner" class="hidden mt-2 p-3 rounded-xl bg-emerald-50 border border-emerald-300 flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span class="w-8 h-8 rounded-full bg-emerald-500 text-white flex items-center justify-center font-bold">✓</span>
+                <div>
+                  <div class="text-xs font-extrabold text-emerald-900">¡Disco Duro Ensamblado Correctamente!</div>
+                  <div class="text-[11px] text-emerald-700">Has desbloqueado la medalla <strong>TÉCNICO</strong> (+150 Pts).</div>
+                </div>
+              </div>
+              <button onclick="switchMode('quiz')" class="btn-tinker px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer">
+                Continuar al Quiz →
+              </button>
+            </div>
+          </div>
+
+          <!-- Banco de Piezas Disponibles (5 columnas) -->
+          <div class="xl:col-span-5 bg-white border border-slate-200 rounded-2xl p-4 shadow-lab flex flex-col">
+            <div class="flex items-center justify-between mb-3">
+              <span class="text-xs font-extrabold text-slate-800 uppercase tracking-tight">Bandeja de Componentes</span>
+              <span class="text-[11px] text-slate-400">Arrastra o toca para ubicar</span>
+            </div>
+            <div id="assemble-pieces-bank" class="grid grid-cols-2 gap-2.5 flex-1 content-start">
+              <!-- Se genera dinámicamente desde JS -->
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 4. PANEL DERECHO (INFORMACIÓN TÉCNICO-EDUCATIVA) ==================== -->
+    <aside class="w-full lg:w-80 xl:w-96 bg-white border-t lg:border-t-0 lg:border-l border-slate-200 p-4 flex flex-col justify-between gap-4 shrink-0 z-20 overflow-y-auto">
+      <div>
+        <!-- Encabezado del Inspector -->
+        <div class="flex items-center justify-between pb-2.5 mb-3 border-b border-slate-100">
+          <div class="flex items-center gap-1.5">
+            <span class="w-2 h-2 rounded-full bg-sky-500"></span>
+            <h2 class="text-xs font-extrabold uppercase tracking-wider text-slate-500">Inspector de Componente</h2>
+          </div>
+          <span id="info-discovered-badge" class="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">
+            EXPLORADO
+          </span>
+        </div>
+
+        <!-- Tarjeta Visual SVG + Título -->
+        <div class="bg-gradient-to-br from-slate-50 to-sky-50/60 border border-slate-200 rounded-2xl p-3.5 mb-3 flex items-center gap-3.5">
+          <div id="info-svg-container" class="w-16 h-16 rounded-xl bg-white border border-slate-200 shadow-sm flex items-center justify-center shrink-0 p-2">
+            <!-- SVG dinámico del componente -->
+          </div>
+          <div>
+            <span id="info-category" class="inline-block text-[10px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-sky-100 text-sky-700 mb-1">
+              ALMACENAMIENTO
+            </span>
+            <h3 id="info-title" class="text-base font-extrabold text-slate-900 leading-tight">
+              Platos Magnéticos
+            </h3>
+          </div>
+        </div>
+
+        <!-- Bloques de Información Educativa -->
+        <div class="space-y-2.5 text-xs">
+          <div class="bg-slate-50 rounded-xl p-3 border border-slate-100">
+            <div class="font-bold text-slate-700 mb-1 flex items-center gap-1.5">
+              <span class="w-1.5 h-1.5 rounded-full bg-sky-500"></span> Descripción
+            </div>
+            <p id="info-description" class="text-slate-600 leading-relaxed"></p>
+          </div>
+
+          <div class="bg-slate-50 rounded-xl p-3 border border-slate-100">
+            <div class="font-bold text-slate-700 mb-1 flex items-center gap-1.5">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Función Principal
+            </div>
+            <p id="info-function" class="text-slate-600 leading-relaxed"></p>
+          </div>
+
+          <div class="bg-slate-50 rounded-xl p-3 border border-slate-100">
+            <div class="font-bold text-slate-700 mb-1 flex items-center gap-1.5">
+              <span class="w-1.5 h-1.5 rounded-full bg-violet-500"></span> Importancia en el HDD
+            </div>
+            <p id="info-importance" class="text-slate-600 leading-relaxed"></p>
+          </div>
+
+          <div class="bg-amber-50/80 rounded-xl p-3 border border-amber-200/80">
+            <div class="font-bold text-amber-900 mb-1 flex items-center gap-1.5">
+              <svg class="w-3.5 h-3.5 text-amber-500" viewBox="0 0 24 24" fill="currentColor"><path d="M9 21c0 .55.45 1 1 1h4c.55 0 1-.45 1-1v-1H9v1zm3-19C8.14 2 5 5.14 5 9c0 2.38 1.19 4.47 3 5.74V17c0 .55.45 1 1 1h6c.55 0 1-.45 1-1v-2.26c1.81-1.27 3-3.36 3-5.74 0-3.86-3.14-7-7-7z"/></svg>
+              Dato Interesante
+            </div>
+            <p id="info-funfact" class="text-amber-900/90 leading-relaxed"></p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Selector Rápido de Componentes (Checklist Explorador) -->
+      <div class="pt-3 border-t border-slate-200">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Componentes del HDD</span>
+          <span id="discovered-counter-text" class="text-[11px] font-mono font-bold text-sky-600">1/7 descubiertos</span>
+        </div>
+        <div id="components-quick-list" class="grid grid-cols-2 gap-1.5">
+          <!-- Botones generados dinámicamente -->
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- ==================== 5. BARRA INFERIOR (STATUS & FEEDBACK) ==================== -->
+  <footer class="bg-slate-900 text-slate-200 px-4 py-2 text-xs flex flex-wrap items-center justify-between gap-2 z-30 shrink-0">
+    <div class="flex items-center gap-2 min-w-0">
+      <span id="status-led" class="w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399] shrink-0"></span>
+      <span class="font-mono text-[11px] font-bold text-sky-400 uppercase shrink-0" id="status-mode-label">MODO EXPLORACIÓN:</span>
+      <p id="status-bar-message" class="truncate text-slate-300">
+        Haz clic sobre cualquier componente del disco duro 3D o arrastra para rotar la vista.
+      </p>
+    </div>
+    <div class="hidden md:flex items-center gap-3 text-[11px] font-mono text-slate-400 shrink-0">
+      <span>Clic Izq: Rotar / Seleccionar</span>
+      <span>•</span>
+      <span>Rueda: Zoom</span>
+      <span>•</span>
+      <span>Clic Der: Desplazar</span>
+    </div>
+  </footer>
+
+  <!-- ==================== MODALES INTERACTIVOS ==================== -->
+
+  <!-- Modal de Bienvenida / Guía Rápida -->
+  <div id="modal-help" class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 animate-pop-in">
+      <div class="flex items-center gap-3 mb-4">
+        <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-sky-500 to-blue-700 text-white flex items-center justify-center shadow-md shrink-0">
+          <svg class="w-7 h-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="3" y="2" width="18" height="20" rx="3"/>
+            <circle cx="12" cy="10" r="5"/>
+            <circle cx="12" cy="10" r="1.5" fill="currentColor"/>
+          </svg>
+        </div>
+        <div>
+          <span class="text-[11px] font-mono font-bold text-sky-600 uppercase">Bienvenido al Laboratorio</span>
+          <h2 class="text-xl font-extrabold text-slate-900">HDD LAB: Explora el Disco Duro</h2>
+        </div>
+      </div>
+
+      <p class="text-xs sm:text-sm text-slate-600 leading-relaxed mb-4">
+        Explora el interior de un <strong>disco duro mecánico (HDD)</strong> en un entorno 3D interactivo. Descubre cómo funcionan sus piezas, ensambla sus componentes y demuestra tus conocimientos para obtener la certificación de <strong>Ingeniero Digital</strong>.
+      </p>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mb-5 text-xs">
+        <div class="p-3 rounded-xl bg-sky-50 border border-sky-100">
+          <div class="font-bold text-sky-900 mb-0.5">1. Exploración 3D</div>
+          <p class="text-sky-700/90">Rota, haz zoom, activa la <strong>Vista Explosionada</strong> y toca las 7 piezas para inspeccionarlas.</p>
+        </div>
+        <div class="p-3 rounded-xl bg-orange-50 border border-orange-100">
+          <div class="font-bold text-orange-900 mb-0.5">2. Arma el HDD</div>
+          <p class="text-orange-700/90">Arrastra y suelta cada componente en su ubicación técnica correcta.</p>
+        </div>
+        <div class="p-3 rounded-xl bg-violet-50 border border-violet-100">
+          <div class="font-bold text-violet-900 mb-0.5">3. Desafío Quiz</div>
+          <p class="text-violet-700/90">Identifica las piezas resaltadas en 3D respondiendo 10 preguntas aleatorias.</p>
+        </div>
+        <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-100">
+          <div class="font-bold text-emerald-900 mb-0.5">4. Lab Simulación</div>
+          <p class="text-emerald-700/90">Observa en vivo el giro de los platos y el movimiento del cabezal al leer/escribir.</p>
+        </div>
+      </div>
+
+      <button onclick="closeHelpModal()" class="btn-tinker w-full py-3 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-extrabold text-sm cursor-pointer">
+        ¡Entrar al Laboratorio Virtual!
+      </button>
+    </div>
+  </div>
+
+  <!-- Modal de Medallas y Certificación Final -->
+  <div id="modal-achievements" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-xl w-full p-6 shadow-2xl border border-slate-200 animate-pop-in">
+      <div class="flex items-center justify-between mb-4">
+        <div>
+          <span class="text-[11px] font-mono font-bold text-violet-600 uppercase">Panel de Gamificación</span>
+          <h2 class="text-xl font-extrabold text-slate-900">Logros y Certificación HDD LAB</h2>
+        </div>
+        <button onclick="closeAchievementsModal()" class="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 cursor-pointer">✕</button>
+      </div>
+
+      <!-- Resumen de Puntuación -->
+      <div class="bg-gradient-to-r from-slate-900 to-slate-800 text-white rounded-2xl p-4 mb-4 flex items-center justify-between">
+        <div>
+          <div class="text-xs text-slate-400">Puntuación Total Acumulada</div>
+          <div id="modal-total-score" class="text-2xl font-mono font-extrabold text-amber-400">0 Pts</div>
+        </div>
+        <div class="text-right">
+          <div class="text-xs text-slate-400">Progreso Global</div>
+          <div id="modal-total-progress" class="text-2xl font-mono font-extrabold text-emerald-400">0%</div>
+        </div>
+      </div>
+
+      <!-- Lista detallada de 4 medallas -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-5">
+        <div id="modal-badge-explorer" class="p-3.5 rounded-2xl border-2 border-slate-200 bg-slate-50 flex items-start gap-3">
+          <div class="w-10 h-10 rounded-xl bg-sky-100 text-sky-600 flex items-center justify-center shrink-0 font-bold">🔍</div>
+          <div>
+            <div class="text-xs font-extrabold text-slate-900">EXPLORADOR</div>
+            <p class="text-[11px] text-slate-500">Inspecciona los 7 componentes del disco duro.</p>
+            <span class="status-tag inline-block mt-1 text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-slate-200 text-slate-600">BLOQUEADO</span>
+          </div>
+        </div>
+
+        <div id="modal-badge-technician" class="p-3.5 rounded-2xl border-2 border-slate-200 bg-slate-50 flex items-start gap-3">
+          <div class="w-10 h-10 rounded-xl bg-orange-100 text-orange-600 flex items-center justify-center shrink-0 font-bold">🔧</div>
+          <div>
+            <div class="text-xs font-extrabold text-slate-900">TÉCNICO</div>
+            <p class="text-[11px] text-slate-500">Completa el montaje esquemático del HDD.</p>
+            <span class="status-tag inline-block mt-1 text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-slate-200 text-slate-600">BLOQUEADO</span>
+          </div>
+        </div>
+
+        <div id="modal-badge-expert" class="p-3.5 rounded-2xl border-2 border-slate-200 bg-slate-50 flex items-start gap-3">
+          <div class="w-10 h-10 rounded-xl bg-violet-100 text-violet-600 flex items-center justify-center shrink-0 font-bold">🎓</div>
+          <div>
+            <div class="text-xs font-extrabold text-slate-900">EXPERTO HDD</div>
+            <p class="text-[11px] text-slate-500">Completa el cuestionario de identificación (≥70%).</p>
+            <span class="status-tag inline-block mt-1 text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-slate-200 text-slate-600">BLOQUEADO</span>
+          </div>
+        </div>
+
+        <div id="modal-badge-engineer" class="p-3.5 rounded-2xl border-2 border-slate-200 bg-slate-50 flex items-start gap-3">
+          <div class="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-600 flex items-center justify-center shrink-0 font-bold">🏆</div>
+          <div>
+            <div class="text-xs font-extrabold text-slate-900">INGENIERO DIGITAL</div>
+            <p class="text-[11px] text-slate-500">Completa todas las actividades y la simulación.</p>
+            <span class="status-tag inline-block mt-1 text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-slate-200 text-slate-600">BLOQUEADO</span>
+          </div>
+        </div>
+      </div>
+
+      <div id="engineer-certificate-banner" class="hidden mb-4 p-3.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-600 text-white text-center shadow-md">
+        <div class="text-xs font-mono uppercase tracking-wider opacity-90">¡Certificación Oficial Desbloqueada!</div>
+        <div class="text-base font-extrabold mt-0.5">INGENIERO DIGITAL DE HARDWARE — HDD LAB</div>
+      </div>
+
+      <div class="flex justify-end gap-2">
+        <button onclick="closeAchievementsModal()" class="btn-tinker px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer">
+          Seguir Explorando
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal de Confirmación de Reinicio -->
+  <div id="modal-reset" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-slate-200 animate-pop-in text-center">
+      <div class="w-12 h-12 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-3">
+        <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>
+        </svg>
+      </div>
+      <h3 class="text-lg font-extrabold text-slate-900 mb-1">¿Reiniciar todo el progreso?</h3>
+      <p class="text-xs text-slate-500 mb-5">Se restablecerán tus puntos, medallas desbloqueadas, piezas exploradas y resultados del cuestionario.</p>
+      <div class="flex gap-2">
+        <button onclick="closeResetModal()" class="btn-tinker flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer">
+          Cancelar
+        </button>
+        <button onclick="confirmFullReset()" class="btn-tinker flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer">
+          Sí, Reiniciar
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== LÓGICA JAVASCRIPT COMPLETA ==================== -->
+  <script>
+    // =========================================================================
+    // 1. BASE DE DATOS EDUCATIVA DE COMPONENTES DEL HDD
+    // =========================================================================
+    const HDD_COMPONENTS = {
+      platos: {
+        id: 'platos',
+        name: 'Platos Magnéticos',
+        shortName: 'Platos',
+        category: 'ALMACENAMIENTO',
+        colorHex: '#0284c7',
+        description: 'Discos rígidos circulares fabricados en aluminio, vidrio o cerámica, pulidos a nivel espejo y recubiertos por una finísima película ferromagnética.',
+        func: 'Almacenan de forma permanente los bits de información (0 y 1) mediante la orientación magnética de millones de dominios microscópicos.',
+        importance: 'Constituyen el soporte físico real donde reside toda la información del sistema operativo, programas y archivos del usuario.',
+        funFact: 'Un plato moderno gira a 5.400 o 7.200 revoluciones por minuto (RPM) y su superficie es tan lisa que cualquier imperfección sería como una montaña para el cabezal.',
+        labelOffset: [0, 0.95, 0],
+        explodeOffset: [0, 1.5, 0],
+        svg: `<svg viewBox="0 0 64 64" class="w-full h-full"><circle cx="32" cy="32" r="26" fill="#e0f2fe" stroke="#0284c7" stroke-width="3"/><circle cx="32" cy="32" r="18" fill="none" stroke="#38bdf8" stroke-width="1.5" stroke-dasharray="4 3"/><circle cx="32" cy="32" r="7" fill="#ffffff" stroke="#0284c7" stroke-width="3"/><path d="M16 16 L24 24" stroke="#ffffff" stroke-width="3" stroke-linecap="round"/></svg>`
+      },
+      cabezal: {
+        id: 'cabezal',
+        name: 'Cabezal de Lectura/Escritura',
+        shortName: 'Cabezal L/E',
+        category: 'TRANSDUCTOR',
+        colorHex: '#f97316',
+        description: 'Dimínuto sensor electromagnético montado en la punta deslizadora (slider) del brazo actuador, suspendido sobre cada cara de los platos.',
+        func: 'Lee los campos magnéticos de los platos convirtiéndolos en señales eléctricas, y genera pulsos magnéticos para escribir nuevos datos.',
+        importance: 'Es el puente directo entre el mundo magnético del plato y los circuitos electrónicos digitales de la computadora.',
+        funFact: 'El cabezal nunca toca el plato mientras gira: flota sobre un colchón de aire a una distancia de apenas 3 a 10 nanómetros (¡10.000 veces más fino que un cabello humano!).',
+        labelOffset: [-0.2, 0.95, 0.4],
+        explodeOffset: [0.6, 2.2, 0.4],
+        svg: `<svg viewBox="0 0 64 64" class="w-full h-full"><path d="M12 46 L42 22 L50 28 L18 52 Z" fill="#ffedd5" stroke="#f97316" stroke-width="2.5"/><rect x="42" y="16" width="12" height="10" rx="2" fill="#f97316"/><circle cx="52" cy="21" r="3" fill="#fef08a"/></svg>`
+      },
+      brazo: {
+        id: 'brazo',
+        name: 'Brazo Actuador',
+        shortName: 'Brazo Actuador',
+        category: 'MECÁNICA DE PRECISIÓN',
+        colorHex: '#ea580c',
+        description: 'Conjunto mecánico ligero y rígido con un eje pivote y una bobina de voz (Voice Coil Motor) accionada por potentes imanes de neodimio.',
+        func: 'Desplaza los cabezales en arco a través de toda la superficie radial de los platos para posicionarlos sobre la pista exacta solicitada.',
+        importance: 'Determina el tiempo de acceso aleatorio del disco duro; puede realizar decenas de movimientos por segundo con precisión nanométrica.',
+        funFact: 'Cuando apagas la computadora, el brazo actuador se retira automáticamente a una rampa de estacionamiento (Landing Zone) para proteger los platos.',
+        labelOffset: [1.5, 0.9, 1.3],
+        explodeOffset: [1.4, 1.7, 1.0],
+        svg: `<svg viewBox="0 0 64 64" class="w-full h-full"><circle cx="44" cy="44" r="10" fill="#fed7aa" stroke="#ea580c" stroke-width="3"/><path d="M38 38 L14 18 L20 14 L44 35 Z" fill="#fb923c" stroke="#c2410c" stroke-width="2"/><circle cx="44" cy="44" r="3.5" fill="#7c2d12"/></svg>`
+      },
+      motor: {
+        id: 'motor',
+        name: 'Motor del Husillo',
+        shortName: 'Motor Husillo',
+        category: 'PROPULSIÓN',
+        colorHex: '#0d9488',
+        description: 'Motor eléctrico sin escobillas (brushless) de alta precisión ubicado en el centro del eje donde van apilados los platos magnéticos.',
+        func: 'Hace girar los platos a una velocidad angular constante y libre de vibraciones (típicamente 5.400, 7.200 o hasta 15.000 RPM).',
+        importance: 'Sin una rotación estable y uniforme, el cabezal no podría sincronizarse con los sectores de datos ni generar el flujo de aire necesario.',
+        funFact: 'Los discos modernos usan rodamientos fluidodinámicos (FDB) con aceite especial en lugar de bolas metálicas para reducir el ruido y aumentar la vida útil.',
+        labelOffset: [-0.7, 1.1, -0.5],
+        explodeOffset: [0, 0.7, 0],
+        svg: `<svg viewBox="0 0 64 64" class="w-full h-full"><circle cx="32" cy="32" r="22" fill="#ccfbf1" stroke="#0d9488" stroke-width="3"/><circle cx="32" cy="32" r="11" fill="#14b8a6"/><circle cx="32" cy="32" r="4" fill="#ffffff"/><path d="M32 10 V16 M32 48 V54 M10 32 H16 M48 32 H54" stroke="#0f766e" stroke-width="2.5"/></svg>`
+      },
+      carcasa: {
+        id: 'carcasa',
+        name: 'Carcasa o Chasis',
+        shortName: 'Carcasa',
+        category: 'ESTRUCTURA',
+        colorHex: '#475569',
+        description: 'Bloque sólido de aluminio fundido mecanizado con alta precisión y tapa superior sellada con juntas herméticas y filtro de aire.',
+        func: 'Sostiene todos los componentes internos con rigidez estructural, disipa el calor y protege los platos del polvo, humedad y golpes.',
+        importance: 'Una sola partícula de humo o polvo dentro de la cámara podría chocar contra el cabezal y destruir los datos almacenados.',
+        funFact: 'Los HDD no están completamente al vacío; tienen un pequeño orificio de respiración con un filtro HEPA microscópico para equilibrar la presión atmosférica.',
+        labelOffset: [-2.1, 0.7, -1.7],
+        explodeOffset: [0, -0.3, 0],
+        svg: `<svg viewBox="0 0 64 64" class="w-full h-full"><rect x="10" y="8" width="44" height="48" rx="6" fill="#e2e8f0" stroke="#475569" stroke-width="3"/><circle cx="16" cy="14" r="2" fill="#475569"/><circle cx="48" cy="14" r="2" fill="#475569"/><circle cx="16" cy="50" r="2" fill="#475569"/><circle cx="48" cy="50" r="2" fill="#475569"/><circle cx="32" cy="30" r="13" fill="#cbd5e1" stroke="#64748b" stroke-width="2"/></svg>`
+      },
+      pcb: {
+        id: 'pcb',
+        name: 'Circuito Electrónico (PCB)',
+        shortName: 'Circuito PCB',
+        category: 'ELECTRÓNICA',
+        colorHex: '#7c3aed',
+        description: 'Placa de circuito impreso situada en la parte inferior del disco duro, equipada con microcontrolador, memoria caché DRAM y controlador de motor.',
+        func: 'Gestiona la comunicación con la placa base, controla la velocidad del husillo, dirige el brazo actuador y corrige errores de lectura.',
+        importance: 'Es el "cerebro electrónico" del disco duro que traduce comandos lógicos (LBA) en movimientos físicos y flujos de datos.',
+        funFact: 'La memoria caché integrada en el PCB (de 32 MB a 256 MB) acelera enormemente el rendimiento almacenando temporalmente los datos más usados.',
+        labelOffset: [0, -0.5, 1.2],
+        explodeOffset: [0, -1.5, 0],
+        svg: `<svg viewBox="0 0 64 64" class="w-full h-full"><rect x="12" y="12" width="40" height="40" rx="4" fill="#dcfce7" stroke="#16a34a" stroke-width="2.5"/><rect x="20" y="20" width="14" height="14" rx="2" fill="#1e293b"/><rect x="38" y="22" width="8" height="10" rx="1" fill="#334155"/><path d="M16 42 H48 M27 34 V46" stroke="#15803d" stroke-width="2"/></svg>`
+      },
+      sata: {
+        id: 'sata',
+        name: 'Conectores SATA (Datos y Energía)',
+        shortName: 'Conectores SATA',
+        category: 'INTERFAZ',
+        colorHex: '#2563eb',
+        description: 'Conjunto de dos puertos estandarizados en el borde frontal: conector de datos SATA (7 pines) y conector de alimentación eléctrica (15 pines).',
+        func: 'Transfiere los datos digitales entre el HDD y la placa base (hasta 6 Gbps en SATA III) y suministra voltajes de 5V y 12V para los motores.',
+        importance: 'Permite integrar el disco duro en cualquier computadora de escritorio o servidor de forma rápida, segura y estandarizada.',
+        funFact: 'Los conectores SATA tienen forma de "L" invertida para evitar que el usuario pueda conectar los cables al revés por error.',
+        labelOffset: [0.3, 0.2, 2.55],
+        explodeOffset: [0, -0.5, 1.3],
+        svg: `<svg viewBox="0 0 64 64" class="w-full h-full"><rect x="8" y="22" width="20" height="20" rx="2" fill="#1e293b" stroke="#2563eb" stroke-width="2"/><rect x="32" y="22" width="24" height="20" rx="2" fill="#1e293b" stroke="#f97316" stroke-width="2"/><path d="M12 28 H24 V36" stroke="#facc15" stroke-width="2.5" fill="none"/><path d="M36 28 H52 V36" stroke="#facc15" stroke-width="2.5" fill="none"/></svg>`
+      }
+    };
+
+    const COMPONENT_IDS = Object.keys(HDD_COMPONENTS);
+
+    // =========================================================================
+    // 2. BANCO DE PREGUNTAS PARA MODO 3 (12 PREGUNTAS EDUCATIVAS)
+    // =========================================================================
+    const QUIZ_BANK = [
+      {
+        target: 'brazo',
+        question: '¿Qué componente posiciona con precisión el cabezal de lectura y escritura sobre las pistas del disco?',
+        options: ['Motor del husillo', 'Brazo actuador', 'Platos magnéticos', 'Conectores SATA'],
+        correct: 1,
+        explanation: 'El brazo actuador mueve el cabezal en arco a gran velocidad mediante una bobina electromagnética (Voice Coil).'
+      },
+      {
+        target: 'platos',
+        question: '¿En qué componente se almacenan permanentemente los bits mediante cambios en propiedades magnéticas?',
+        options: ['Circuito PCB', 'Carcasa de aluminio', 'Platos magnéticos', 'Motor del husillo'],
+        correct: 2,
+        explanation: 'Los platos magnéticos poseen un recubrimiento ferromagnético donde se graban los ceros y unos.'
+      },
+      {
+        target: 'motor',
+        question: '¿Qué pieza hace girar los platos a velocidades constantes de 5.400 o 7.200 RPM?',
+        options: ['Motor del husillo', 'Brazo actuador', 'Cabezal de lectura/escritura', 'Conector SATA de 7 pines'],
+        correct: 0,
+        explanation: 'El motor del husillo (spindle motor) mantiene los platos girando de forma uniforme y silenciosa.'
+      },
+      {
+        target: 'cabezal',
+        question: '¿Qué elemento flota a nanómetros sobre el plato para leer y escribir impulsos magnéticos?',
+        options: ['La placa PCB', 'El cabezal de lectura y escritura', 'El chasis protector', 'El conector de alimentación'],
+        correct: 1,
+        explanation: 'El cabezal es el sensor transductor que convierte campos magnéticos en señales eléctricas y viceversa.'
+      },
+      {
+        target: 'pcb',
+        question: '¿Dónde se encuentran el microcontrolador del disco duro y su memoria caché DRAM?',
+        options: ['Sobre los platos magnéticos', 'En el circuito electrónico (PCB)', 'Dentro del motor del husillo', 'En la tapa superior'],
+        correct: 1,
+        explanation: 'La placa PCB en la base del HDD contiene los chips que controlan los motores y la transferencia de datos.'
+      },
+      {
+        target: 'sata',
+        question: '¿Qué interfaz conecta el disco duro con la placa base y la fuente de alimentación del PC?',
+        options: ['Motor del husillo', 'Brazo actuador', 'Conectores SATA', 'Platos magnéticos'],
+        correct: 2,
+        explanation: 'Los conectores SATA incluyen el puerto de datos (7 pines) y el puerto de energía (15 pines).'
+      },
+      {
+        target: 'carcasa',
+        question: '¿Qué componente protege los platos contra el polvo microscópico y sostiene toda la estructura?',
+        options: ['Carcasa o chasis', 'Cabezal L/E', 'Circuito PCB', 'Brazo actuador'],
+        correct: 0,
+        explanation: 'La carcasa rígida de aluminio sella la cámara interna evitando que partículas contaminen los platos.'
+      },
+      {
+        target: 'cabezal',
+        question: '¿Por qué es peligroso golpear un disco duro encendido?',
+        options: ['Se desconecta el cable SATA', 'El cabezal puede chocar contra el plato giratorio (Head Crash)', 'El PCB pierde su memoria ROM', 'La carcasa se magnetiza'],
+        correct: 1,
+        explanation: 'Dado que el cabezal flota a pocos nanómetros, un impacto puede hacer que raye el plato magnético.'
+      },
+      {
+        target: 'pcb',
+        question: '¿Qué componente traduce las direcciones lógicas solicitadas por el sistema operativo en órdenes para el actuador?',
+        options: ['El circuito electrónico (PCB)', 'El plato inferior', 'El eje del husillo', 'El conector de energía'],
+        correct: 0,
+        explanation: 'El controlador integrado en el PCB coordina exactamente qué pista y sector deben leerse.'
+      },
+      {
+        target: 'sata',
+        question: '¿Por qué los conectores SATA tienen una muesca en forma de "L"?',
+        options: ['Para aumentar la velocidad RPM', 'Para impedir conectar el cable en posición invertida', 'Para refrigerar el brazo actuador', 'Para fijar los platos'],
+        correct: 1,
+        explanation: 'La guía en "L" garantiza una inserción segura y evita daños eléctricos por polaridad invertida.'
+      },
+      {
+        target: 'brazo',
+        question: '¿Qué ocurre con el brazo actuador cuando se corta la energía del disco duro?',
+        options: ['Queda apoyado sobre el centro del plato', 'Se estaciona en una zona segura fuera de los datos', 'Gira junto con el motor', 'Se desconecta del PCB'],
+        correct: 1,
+        explanation: 'El brazo se retrae hacia la rampa de estacionamiento para evitar tocar la superficie magnética.'
+      },
+      {
+        target: 'platos',
+        question: '¿Por qué un HDD de alta capacidad suele incluir varios platos apilados?',
+        options: ['Para girar más rápido', 'Para multiplicar la superficie magnética disponible por ambas caras', 'Para reducir el consumo eléctrico', 'Para enfriar el circuito PCB'],
+        correct: 1,
+        explanation: 'Cada plato adicional ofrece dos nuevas caras magnéticas (superior e inferior) con sus propios cabezales.'
+      }
+    ];
+
+    // =========================================================================
+    // 3. ESTADO GLOBAL Y GAMIFICACIÓN
+    // =========================================================================
+    const state = {
+      mode: 'explore', // 'explore' | 'assemble' | 'quiz' | 'sim'
+      selectedComponent: 'platos',
+      discovered: new Set(['platos']),
+      score: 0,
+      soundEnabled: true,
+      exploded: false,
+      labelsVisible: true,
+      autoRotate: false,
+      badges: {
+        explorer: false,
+        technician: false,
+        expert: false,
+        engineer: false
+      },
+      simCompleted: false,
+      // Estado Modo 2 (Montaje)
+      assembledSet: new Set(),
+      // Estado Modo 3 (Quiz)
+      quizQuestions: [],
+      quizIndex: 0,
+      quizCorrectCount: 0,
+      quizAnswered: false,
+      // Estado Modo 4 (Simulación)
+      simRunning: false,
+      simOp: 'read', // 'read' | 'write' | 'seek'
+      simRpm: 0,
+      simTrack: 0
+    };
+
+    // =========================================================================
+    // 4. SINTETIZADOR DE AUDIO EDUCATIVO (WEB AUDIO API)
+    // =========================================================================
+    let audioCtx = null;
+    let humOsc = null;
+    let humGain = null;
+
+    function initAudio() {
+      if (!audioCtx) {
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        if (AudioContext) audioCtx = new AudioContext();
+      }
+      if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+    }
+
+    function playTone(freq, type = 'sine', duration = 0.12, volume = 0.12, delay = 0) {
+      if (!state.soundEnabled) return;
+      try {
+        initAudio();
+        if (!audioCtx) return;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, audioCtx.currentTime + delay);
+        gain.gain.setValueAtTime(volume, audioCtx.currentTime + delay);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + delay + duration);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(audioCtx.currentTime + delay);
+        osc.stop(audioCtx.currentTime + delay + duration);
+      } catch (e) { /* Silenciar si navegador bloquea audio previo a gesto */ }
+    }
+
+    function playClickSound() {
+      playTone(620, 'triangle', 0.07, 0.08);
+    }
+
+    function playSuccessSound() {
+      playTone(523.25, 'sine', 0.14, 0.12, 0);
+      playTone(659.25, 'sine', 0.14, 0.12, 0.09);
+      playTone(783.99, 'sine', 0.22, 0.14, 0.18);
+    }
+
+    function playErrorSound() {
+      playTone(220, 'sawtooth', 0.16, 0.1, 0);
+      playTone(175, 'sawtooth', 0.22, 0.1, 0.12);
+    }
+
+    function playBadgeSound() {
+      [523.25, 659.25, 783.99, 1046.5].forEach((f, idx) => {
+        playTone(f, 'triangle', 0.22, 0.14, idx * 0.09);
+      });
+    }
+
+    function setMotorHum(active) {
+      if (!state.soundEnabled || !active) {
+        if (humOsc) {
+          try { humOsc.stop(); humOsc.disconnect(); } catch (e) {}
+          humOsc = null;
+          humGain = null;
+        }
+        return;
+      }
+      try {
+        initAudio();
+        if (!audioCtx || humOsc) return;
+        humOsc = audioCtx.createOscillator();
+        humGain = audioCtx.createGain();
+        humOsc.type = 'sine';
+        humOsc.frequency.setValueAtTime(120, audioCtx.currentTime); // 7200 RPM = 120 Hz
+        humGain.gain.setValueAtTime(0.035, audioCtx.currentTime);
+        humOsc.connect(humGain);
+        humGain.connect(audioCtx.destination);
+        humOsc.start();
+      } catch (e) {}
+    }
+
+    function toggleSound() {
+      state.soundEnabled = !state.soundEnabled;
+      document.getElementById('icon-sound-on').classList.toggle('hidden', !state.soundEnabled);
+      document.getElementById('icon-sound-off').classList.toggle('hidden', state.soundEnabled);
+      if (!state.soundEnabled) {
+        setMotorHum(false);
+      } else {
+        playClickSound();
+        if (state.simRunning) setMotorHum(true);
+      }
+      setStatusMessage(state.soundEnabled ? 'Efectos de sonido activados.' : 'Sonido silenciado.');
+    }
+
+    // =========================================================================
+    // 5. MOTOR 3D CON THREE.JS + ORBITCONTROLS + RAYCASTING
+    // =========================================================================
+    let scene, camera, renderer, controls, raycaster, pointer;
+    let hddRootGroup;
+    const componentGroups = {};   // Grupos 3D por ID de componente
+    const componentMeshes = [];   // Mallas interactivas para raycasting
+    const labelElements = {};     // Elementos HTML flotantes
+    let plattersSpinGroup = null;
+    let actuatorPivotGroup = null;
+    let headGlowMesh = null;
+    let dataPulseParticles = [];
+    let hoveredComponentId = null;
+
+    // Interpolación suave de cámara y explosión
+    let targetCameraPos = null;
+    let targetControlsTarget = null;
+    let explodeProgress = 0;
+
+    function initThreeJS() {
+      const container = document.getElementById('three-container');
+      const width = container.clientWidth || 800;
+      const height = container.clientHeight || 520;
+
+      scene = new THREE.Scene();
+      scene.background = new THREE.Color('#eef3f8');
+      scene.fog = new THREE.FogExp2('#eef3f8', 0.022);
+
+      camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 100);
+      camera.position.set(5.4, 5.2, 6.2);
+
+      renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      renderer.setSize(width, height);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.outputEncoding = THREE.sRGBEncoding;
+      container.appendChild(renderer.domElement);
+
+      // OrbitControls
+      controls = new THREE.OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.07;
+      controls.minDistance = 3.2;
+      controls.maxDistance = 15;
+      controls.maxPolarAngle = Math.PI * 0.88;
+      controls.target.set(0, 0.3, 0);
+
+      // Iluminación de estudio / laboratorio
+      const hemiLight = new THREE.HemisphereLight(0xffffff, 0xcbd5e1, 0.85);
+      hemiLight.position.set(0, 12, 0);
+      scene.add(hemiLight);
+
+      const dirLight = new THREE.DirectionalLight(0xffffff, 0.95);
+      dirLight.position.set(6, 11, 7);
+      dirLight.castShadow = true;
+      dirLight.shadow.mapSize.width = 1024;
+      dirLight.shadow.mapSize.height = 1024;
+      dirLight.shadow.camera.near = 1;
+      dirLight.shadow.camera.far = 25;
+      const d = 6;
+      dirLight.shadow.camera.left = -d;
+      dirLight.shadow.camera.right = d;
+      dirLight.shadow.camera.top = d;
+      dirLight.shadow.camera.bottom = -d;
+      scene.add(dirLight);
+
+      const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.45);
+      rimLight.position.set(-7, 4, -6);
+      scene.add(rimLight);
+
+      // Plano de trabajo estilo Tinkercad
+      createWorkplane();
+
+      // Construir el modelo 3D detallado del HDD
+      buildHDDModel();
+
+      // Crear etiquetas HTML flotantes
+      createFloatingLabels();
+
+      // Raycaster para selección e interacción
+      raycaster = new THREE.Raycaster();
+      pointer = new THREE.Vector2();
+
+      let pointerDownPos = { x: 0, y: 0 };
+      renderer.domElement.addEventListener('pointerdown', (e) => {
+        pointerDownPos = { x: e.clientX, y: e.clientY };
+        targetCameraPos = null; // Cancelar transición si usuario toma control
+      });
+
+      renderer.domElement.addEventListener('pointermove', (e) => {
+        updatePointerCoords(e);
+        handleHoverRaycast();
+      });
+
+      renderer.domElement.addEventListener('pointerup', (e) => {
+        const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+        if (dist < 6) {
+          updatePointerCoords(e);
+          handleClickRaycast();
+        }
+      });
+
+      window.addEventListener('resize', onWindowResize);
+
+      // Seleccionar componente inicial
+      selectComponent('platos', false);
+    }
+
+    function createWorkplane() {
+      // Base azul tenue tipo plano de trabajo Tinkercad
+      const planeGeo = new THREE.PlaneGeometry(16, 16);
+      const planeMat = new THREE.MeshStandardMaterial({
+        color: 0xe2ecf5,
+        roughness: 0.9,
+        metalness: 0.05
+      });
+      const plane = new THREE.Mesh(planeGeo, planeMat);
+      plane.rotation.x = -Math.PI / 2;
+      plane.position.y = -0.55;
+      plane.receiveShadow = true;
+      scene.add(plane);
+
+      // Rejilla milimétrica
+      const gridMajor = new THREE.GridHelper(16, 16, 0x0284c7, 0x94a3b8);
+      gridMajor.position.y = -0.545;
+      gridMajor.material.opacity = 0.35;
+      gridMajor.material.transparent = true;
+      scene.add(gridMajor);
+
+      const gridMinor = new THREE.GridHelper(16, 64, 0x94a3b8, 0xcbd5e1);
+      gridMinor.position.y = -0.548;
+      gridMinor.material.opacity = 0.25;
+      gridMinor.material.transparent = true;
+      scene.add(gridMinor);
+    }
+
+    function registerInteractiveMesh(mesh, componentId) {
+      mesh.userData.componentId = componentId;
+      if (mesh.material && !mesh.userData.originalEmissive) {
+        mesh.material = mesh.material.clone();
+        mesh.userData.originalEmissive = mesh.material.emissive ? mesh.material.emissive.clone() : new THREE.Color(0x000000);
+      }
+      componentMeshes.push(mesh);
+    }
+
+    function buildHDDModel() {
+      hddRootGroup = new THREE.Group();
+      scene.add(hddRootGroup);
+
+      // Crear grupos para cada una de las 7 piezas
+      COMPONENT_IDS.forEach((id) => {
+        const g = new THREE.Group();
+        g.userData.basePos = new THREE.Vector3(0, 0, 0);
+        componentGroups[id] = g;
+        hddRootGroup.add(g);
+      });
+
+      // -----------------------------------------------------------------------
+      // 1. CARCASA / CHASIS DE ALUMINIO FUNDIDO
+      // -----------------------------------------------------------------------
+      const chassisMat = new THREE.MeshStandardMaterial({
+        color: 0xcbd5e1,
+        metalness: 0.65,
+        roughness: 0.32
+      });
+      const darkCavityMat = new THREE.MeshStandardMaterial({
+        color: 0x334155,
+        metalness: 0.4,
+        roughness: 0.6
+      });
+
+      // Base del chasis (3.8 ancho x 0.35 alto x 5.2 largo)
+      const baseBox = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.34, 5.2), chassisMat);
+      baseBox.position.set(0, 0, 0);
+      baseBox.castShadow = true;
+      baseBox.receiveShadow = true;
+      componentGroups.carcasa.add(baseBox);
+      registerInteractiveMesh(baseBox, 'carcasa');
+
+      // Paredes perimetrales formando la cavidad abierta
+      const wallBack = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.42, 0.28), chassisMat);
+      wallBack.position.set(0, 0.36, -2.46);
+      wallBack.castShadow = true;
+      componentGroups.carcasa.add(wallBack);
+      registerInteractiveMesh(wallBack, 'carcasa');
+
+      const wallLeft = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.42, 5.2), chassisMat);
+      wallLeft.position.set(-1.77, 0.36, 0);
+      wallLeft.castShadow = true;
+      componentGroups.carcasa.add(wallLeft);
+      registerInteractiveMesh(wallLeft, 'carcasa');
+
+      const wallRight = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.42, 5.2), chassisMat);
+      wallRight.position.set(1.77, 0.36, 0);
+      wallRight.castShadow = true;
+      componentGroups.carcasa.add(wallRight);
+      registerInteractiveMesh(wallRight, 'carcasa');
+
+      const wallFront = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.42, 0.24), chassisMat);
+      wallFront.position.set(0, 0.36, 2.48);
+      componentGroups.carcasa.add(wallFront);
+      registerInteractiveMesh(wallFront, 'carcasa');
+
+      // Cavidad circular oscura donde van los platos
+      const cavityDisc = new THREE.Mesh(new THREE.CylinderGeometry(1.56, 1.56, 0.04, 48), darkCavityMat);
+      cavityDisc.position.set(0, 0.18, -0.72);
+      cavityDisc.receiveShadow = true;
+      componentGroups.carcasa.add(cavityDisc);
+      registerInteractiveMesh(cavityDisc, 'carcasa');
+
+      // Tornillos perimetrales decorativos
+      const screwMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.85, roughness: 0.2 });
+      const screwCoords = [
+        [-1.77, 0.58, -2.44], [1.77, 0.58, -2.44],
+        [-1.77, 0.58, 0], [1.77, 0.58, 0],
+        [-1.77, 0.58, 2.44], [1.77, 0.58, 2.44]
+      ];
+      screwCoords.forEach(([sx, sy, sz]) => {
+        const screw = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.03, 12), screwMat);
+        screw.position.set(sx, sy, sz);
+        componentGroups.carcasa.add(screw);
+      });
+
+      // -----------------------------------------------------------------------
+      // 2. MOTOR DEL HUSILLO (EJE CENTRAL)
+      // -----------------------------------------------------------------------
+      const motorBaseMat = new THREE.MeshStandardMaterial({ color: 0x0f766e, metalness: 0.7, roughness: 0.25 });
+      const hubMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.9, roughness: 0.15 });
+
+      const spindleBase = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.52, 0.38, 32), motorBaseMat);
+      spindleBase.position.set(0, 0.37, -0.72);
+      spindleBase.castShadow = true;
+      componentGroups.motor.add(spindleBase);
+      registerInteractiveMesh(spindleBase, 'motor');
+
+      const spindleCap = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.14, 32), hubMat);
+      spindleCap.position.set(0, 0.62, -0.72);
+      componentGroups.motor.add(spindleCap);
+      registerInteractiveMesh(spindleCap, 'motor');
+
+      // Tornillo central del husillo
+      const centerPin = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.16, 20), screwMat);
+      centerPin.position.set(0, 0.63, -0.72);
+      componentGroups.motor.add(centerPin);
+      registerInteractiveMesh(centerPin, 'motor');
+
+      // -----------------------------------------------------------------------
+      // 3. PLATOS MAGNÉTICOS (2 PLATOS REFLECTANTES CON SECTORES VISUALES)
+      // -----------------------------------------------------------------------
+      plattersSpinGroup = new THREE.Group();
+      plattersSpinGroup.position.set(0, 0.44, -0.72);
+      componentGroups.platos.add(plattersSpinGroup);
+
+      const platterMat = new THREE.MeshStandardMaterial({
+        color: 0xdbeafe,
+        metalness: 0.92,
+        roughness: 0.08
+      });
+
+      [0, 0.14].forEach((offsetY) => {
+        const platter = new THREE.Mesh(new THREE.CylinderGeometry(1.42, 1.42, 0.032, 64), platterMat);
+        platter.position.y = offsetY;
+        platter.castShadow = true;
+        platter.receiveShadow = true;
+        plattersSpinGroup.add(platter);
+        registerInteractiveMesh(platter, 'platos');
+
+        // Anillo visual de pista magnética para apreciar el giro
+        const trackRing = new THREE.Mesh(
+          new THREE.RingGeometry(0.75, 0.78, 48),
+          new THREE.MeshBasicMaterial({ color: 0x0284c7, side: THREE.DoubleSide })
+        );
+        trackRing.rotation.x = -Math.PI / 2;
+        trackRing.position.y = offsetY + 0.018;
+        plattersSpinGroup.add(trackRing);
+
+        // Marca visual de sector en el plato
+        const sectorMarker = new THREE.Mesh(
+          new THREE.BoxGeometry(0.55, 0.006, 0.06),
+          new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
+        );
+        sectorMarker.position.set(0.95, offsetY + 0.019, 0);
+        plattersSpinGroup.add(sectorMarker);
+      });
+
+      // -----------------------------------------------------------------------
+      // 4. BRAZO ACTUADOR (CON PIVOTE Y BOBINA DE VOZ)
+      // -----------------------------------------------------------------------
+      actuatorPivotGroup = new THREE.Group();
+      actuatorPivotGroup.position.set(1.12, 0.56, 1.18); // Pivote en esquina inferior derecha
+      componentGroups.brazo.add(actuatorPivotGroup);
+
+      const armMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, metalness: 0.78, roughness: 0.25 });
+      const copperMat = new THREE.MeshStandardMaterial({ color: 0xd97706, metalness: 0.85, roughness: 0.28 });
+      const magnetMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.6, roughness: 0.4 });
+
+      // Eje pivote
+      const pivotCyl = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.34, 28), armMat);
+      pivotCyl.castShadow = true;
+      actuatorPivotGroup.add(pivotCyl);
+      registerInteractiveMesh(pivotCyl, 'brazo');
+
+      // Brazo triangular hacia los platos
+      const armBeam = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.06, 1.45), armMat);
+      armBeam.position.set(-0.48, 0.05, -0.62);
+      armBeam.rotation.y = 0.65;
+      armBeam.castShadow = true;
+      actuatorPivotGroup.add(armBeam);
+      registerInteractiveMesh(armBeam, 'brazo');
+
+      // Bobina de voz trasera (cobre)
+      const voiceCoil = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.09, 24), copperMat);
+      voiceCoil.position.set(0.28, 0, 0.38);
+      actuatorPivotGroup.add(voiceCoil);
+      registerInteractiveMesh(voiceCoil, 'brazo');
+
+      // Imán de neodimio fijo junto a la bobina
+      const magnetHousing = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.14, 0.75), magnetMat);
+      magnetHousing.position.set(1.36, 0.42, 1.56);
+      componentGroups.brazo.add(magnetHousing);
+      registerInteractiveMesh(magnetHousing, 'brazo');
+
+      // -----------------------------------------------------------------------
+      // 5. CABEZAL DE LECTURA Y ESCRITURA (MONTADO EN EL EXTREMO DEL BRAZO)
+      // -----------------------------------------------------------------------
+      const headMat = new THREE.MeshStandardMaterial({
+        color: 0xf97316,
+        metalness: 0.6,
+        roughness: 0.25,
+        emissive: 0x7c2d12,
+        emissiveIntensity: 0.2
+      });
+
+      // Suspensión fina + punta deslizadora
+      const suspensionTip = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.42, 12), headMat);
+      suspensionTip.position.set(-1.05, 0.05, -1.35);
+      suspensionTip.rotation.x = -Math.PI / 2;
+      suspensionTip.rotation.z = -0.65;
+      actuatorPivotGroup.add(suspensionTip);
+      registerInteractiveMesh(suspensionTip, 'cabezal');
+
+      const sliderHead = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.07, 0.16), headMat);
+      sliderHead.position.set(-1.18, 0.04, -1.52);
+      sliderHead.rotation.y = 0.65;
+      actuatorPivotGroup.add(sliderHead);
+      registerInteractiveMesh(sliderHead, 'cabezal');
+
+      // Esfera luminosa de actividad en la punta del cabezal (para simulación)
+      headGlowMesh = new THREE.Mesh(
+        new THREE.SphereGeometry(0.11, 16, 16),
+        new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0 })
+      );
+      headGlowMesh.position.set(-1.18, 0.05, -1.52);
+      actuatorPivotGroup.add(headGlowMesh);
+
+      // Posición inicial de descanso del brazo
+      actuatorPivotGroup.rotation.y = -0.22;
+
+      // -----------------------------------------------------------------------
+      // 6. CIRCUITO ELECTRÓNICO PCB (EN LA CARA INFERIOR)
+      // -----------------------------------------------------------------------
+      const pcbMat = new THREE.MeshStandardMaterial({
+        color: 0x059669, // Verde esmeralda PCB
+        metalness: 0.25,
+        roughness: 0.45
+      });
+      const chipMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.4, roughness: 0.5 });
+      const goldMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.9, roughness: 0.2 });
+
+      const pcbBoard = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.08, 3.3), pcbMat);
+      pcbBoard.position.set(0, -0.21, 0.65);
+      pcbBoard.castShadow = true;
+      componentGroups.pcb.add(pcbBoard);
+      registerInteractiveMesh(pcbBoard, 'pcb');
+
+      // Controlador principal (SoC)
+      const mainChip = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.08, 0.85), chipMat);
+      mainChip.position.set(-0.45, -0.27, 0.45);
+      componentGroups.pcb.add(mainChip);
+      registerInteractiveMesh(mainChip, 'pcb');
+
+      // Memoria caché DRAM
+      const dramChip = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.07, 0.45), chipMat);
+      dramChip.position.set(0.65, -0.27, 0.35);
+      componentGroups.pcb.add(dramChip);
+      registerInteractiveMesh(dramChip, 'pcb');
+
+      // Controlador del motor (VCM/Spindle driver)
+      const motorDriverChip = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.07, 0.55), chipMat);
+      motorDriverChip.position.set(0.55, -0.27, 1.25);
+      componentGroups.pcb.add(motorDriverChip);
+      registerInteractiveMesh(motorDriverChip, 'pcb');
+
+      // Contactos dorados
+      const goldContacts = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.03, 0.25), goldMat);
+      goldContacts.position.set(-0.5, -0.26, 1.65);
+      componentGroups.pcb.add(goldContacts);
+
+      // -----------------------------------------------------------------------
+      // 7. CONECTORES SATA (DATOS 7 PINES Y ALIMENTACIÓN 15 PINES)
+      // -----------------------------------------------------------------------
+      const sataPlasticMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4, metalness: 0.2 });
+
+      // Conector SATA Datos (7 pines)
+      const sataDataBody = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.22, 0.34), sataPlasticMat);
+      sataDataBody.position.set(-0.78, -0.06, 2.58);
+      componentGroups.sata.add(sataDataBody);
+      registerInteractiveMesh(sataDataBody, 'sata');
+
+      const sataDataPins = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.04, 0.28), goldMat);
+      sataDataPins.position.set(-0.78, -0.06, 2.63);
+      componentGroups.sata.add(sataDataPins);
+      registerInteractiveMesh(sataDataPins, 'sata');
+
+      // Conector SATA Alimentación (15 pines)
+      const sataPowerBody = new THREE.Mesh(new THREE.BoxGeometry(1.28, 0.22, 0.34), sataPlasticMat);
+      sataPowerBody.position.set(0.42, -0.06, 2.58);
+      componentGroups.sata.add(sataPowerBody);
+      registerInteractiveMesh(sataPowerBody, 'sata');
+
+      const sataPowerPins = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.04, 0.28), goldMat);
+      sataPowerPins.position.set(0.42, -0.06, 2.63);
+      componentGroups.sata.add(sataPowerPins);
+      registerInteractiveMesh(sataPowerPins, 'sata');
+
+      // Partículas de flujo de datos para Modo 4 (Simulación)
+      const particleGeo = new THREE.SphereGeometry(0.065, 10, 10);
+      for (let i = 0; i < 12; i++) {
+        const pMesh = new THREE.Mesh(
+          particleGeo,
+          new THREE.MeshBasicMaterial({ color: 0x0284c7, transparent: true, opacity: 0 })
+        );
+        scene.add(pMesh);
+        dataPulseParticles.push({
+          mesh: pMesh,
+          progress: i / 12
+        });
+      }
+    }
+
+    function createFloatingLabels() {
+      const layer = document.getElementById('labels-layer');
+      layer.innerHTML = '';
+
+      COMPONENT_IDS.forEach((id) => {
+        const comp = HDD_COMPONENTS[id];
+        const el = document.createElement('button');
+        el.type = 'button';
+        el.className = 'label-3d px-2.5 py-1 rounded-lg text-[11px] font-bold text-white shadow-md border border-white/30 whitespace-nowrap flex items-center gap-1';
+        el.style.backgroundColor = comp.colorHex;
+        el.style.color = '#ffffff';
+        el.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-white"></span><span>${comp.shortName}</span>`;
+        el.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (state.mode !== 'quiz') {
+            selectComponent(id, true);
+          }
+        });
+        layer.appendChild(el);
+        labelElements[id] = el;
+      });
+    }
+
+    function updateFloatingLabels() {
+      const container = document.getElementById('three-container');
+      if (!container || !camera) return;
+      const width = container.clientWidth;
+      const height = container.clientHeight;
+
+      const showLabels = state.labelsVisible && state.mode !== 'quiz' && state.mode !== 'assemble';
+
+      COMPONENT_IDS.forEach((id) => {
+        const el = labelElements[id];
+        if (!el) return;
+
+        if (!showLabels) {
+          el.style.display = 'none';
+          return;
+        }
+
+        const comp = HDD_COMPONENTS[id];
+        const group = componentGroups[id];
+        const worldPos = new THREE.Vector3(...comp.labelOffset).add(group.position);
+        worldPos.project(camera);
+
+        // Ocultar si está detrás de la cámara
+        if (worldPos.z > 1) {
+          el.style.display = 'none';
+          return;
+        }
+
+        const x = (worldPos.x * 0.5 + 0.5) * width;
+        const y = (-(worldPos.y * 0.5) + 0.5) * height;
+
+        el.style.display = 'flex';
+        el.style.left = `${x}px`;
+        el.style.top = `${y}px`;
+
+        if (state.selectedComponent === id) {
+          el.style.transform = 'translate(-50%, -112%) scale(1.12)';
+          el.style.boxShadow = '0 0 0 3px rgba(255,255,255,0.9), 0 8px 16px rgba(0,0,0,0.25)';
+        } else {
+          el.style.transform = 'translate(-50%, -100%) scale(1)';
+          el.style.boxShadow = '0 4px 10px rgba(0,0,0,0.18)';
+        }
+      });
+    }
+
+    function updatePointerCoords(event) {
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+    }
+
+    function handleHoverRaycast() {
+      if (state.mode === 'assemble') return;
+      raycaster.setFromCamera(pointer, camera);
+      const intersects = raycaster.intersectObjects(componentMeshes, false);
+      if (intersects.length > 0) {
+        const id = intersects[0].object.userData.componentId;
+        hoveredComponentId = id;
+        renderer.domElement.style.cursor = 'pointer';
+      } else {
+        hoveredComponentId = null;
+        renderer.domElement.style.cursor = 'grab';
+      }
+    }
+
+    function handleClickRaycast() {
+      if (state.mode === 'quiz' || state.mode === 'assemble') return;
+      raycaster.setFromCamera(pointer, camera);
+      const intersects = raycaster.intersectObjects(componentMeshes, false);
+      if (intersects.length > 0) {
+        const id = intersects[0].object.userData.componentId;
+        selectComponent(id, true);
+      }
+    }
+
+    function updateMeshHighlights(time) {
+      const pulse = (Math.sin(time * 0.006) + 1) * 0.5; // 0..1
+
+      componentMeshes.forEach((mesh) => {
+        const id = mesh.userData.componentId;
+        if (!mesh.material || !mesh.material.emissive) return;
+
+        if (state.selectedComponent === id) {
+          const highlightColor = new THREE.Color(HDD_COMPONENTS[id].colorHex);
+          mesh.material.emissive.copy(highlightColor).multiplyScalar(0.28 + pulse * 0.22);
+        } else if (hoveredComponentId === id && state.mode !== 'quiz') {
+          mesh.material.emissive.setHex(0x38bdf8).multiplyScalar(0.22);
+        } else {
+          mesh.material.emissive.copy(mesh.userData.originalEmissive);
+        }
+      });
+    }
+
+    // =========================================================================
+    // 6. CONTROLES DE CÁMARA, EXPLOSIÓN Y ETIQUETAS
+    // =========================================================================
+    function setCameraPreset(preset) {
+      playClickSound();
+      const presets = {
+        iso: { pos: [5.4, 5.2, 6.2], target: [0, 0.3, 0] },
+        top: { pos: [0.01, 8.2, 0.01], target: [0, 0.2, 0] },
+        bottom: { pos: [3.2, -4.4, 4.2], target: [0, -0.2, 0.5] },
+        sata: { pos: [1.8, 1.8, 6.6], target: [0, 0, 1.5] }
+      };
+      const p = presets[preset];
+      if (p) {
+        targetCameraPos = new THREE.Vector3(...p.pos);
+        targetControlsTarget = new THREE.Vector3(...p.target);
+      }
+    }
+
+    function zoomCamera(delta) {
+      playClickSound();
+      const dir = new THREE.Vector3().subVectors(camera.position, controls.target);
+      const currentLen = dir.length();
+      const newLen = THREE.MathUtils.clamp(currentLen + delta, controls.minDistance, controls.maxDistance);
+      dir.setLength(newLen);
+      camera.position.copy(controls.target).add(dir);
+    }
+
+    function toggleAutoRotate() {
+      playClickSound();
+      state.autoRotate = !state.autoRotate;
+      controls.autoRotate = state.autoRotate;
+      controls.autoRotateSpeed = 1.8;
+      const btn = document.getElementById('btn-autorotate');
+      btn.classList.toggle('bg-sky-600', state.autoRotate);
+      btn.classList.toggle('text-white', state.autoRotate);
+      btn.classList.toggle('bg-slate-100', !state.autoRotate);
+      btn.classList.toggle('text-slate-700', !state.autoRotate);
+    }
+
+    function toggleLabels() {
+      playClickSound();
+      state.labelsVisible = !state.labelsVisible;
+      const btn = document.getElementById('btn-toggle-labels');
+      btn.querySelector('span').textContent = `Etiquetas: ${state.labelsVisible ? 'ON' : 'OFF'}`;
+      btn.classList.toggle('bg-sky-600', state.labelsVisible);
+      btn.classList.toggle('bg-slate-600', !state.labelsVisible);
+    }
+
+    function toggleExplodedView(forceState = null) {
+      playClickSound();
+      state.exploded = forceState !== null ? forceState : !state.exploded;
+      const btn = document.getElementById('btn-explode');
+      const txt = document.getElementById('btn-explode-text');
+      if (state.exploded) {
+        txt.textContent = 'Ensamblar Vista';
+        btn.classList.remove('bg-orange-500', 'hover:bg-orange-600');
+        btn.classList.add('bg-emerald-600', 'hover:bg-emerald-700');
+        setStatusMessage('Vista explosionada activa: observa cada capa interna del disco duro.');
+      } else {
+        txt.textContent = 'Vista Explosionada';
+        btn.classList.remove('bg-emerald-600', 'hover:bg-emerald-700');
+        btn.classList.add('bg-orange-500', 'hover:bg-orange-600');
+        setStatusMessage('Vista ensamblada restaurada.');
+      }
+    }
+
+    function onWindowResize() {
+      const container = document.getElementById('three-container');
+      if (!container || !renderer || !camera) return;
+      const w = container.clientWidth;
+      const h = container.clientHeight;
+      if (w > 0 && h > 0) {
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        renderer.setSize(w, h);
+      }
+    }
+
+    // =========================================================================
+    // 7. SELECCIÓN DE COMPONENTE Y PANEL DE INFORMACIÓN DERECHO
+    // =========================================================================
+    function selectComponent(id, interactiveFeedback = true) {
+      const comp = HDD_COMPONENTS[id];
+      if (!comp) return;
+
+      state.selectedComponent = id;
+      const isNewDiscovery = !state.discovered.has(id);
+
+      if (isNewDiscovery && state.mode !== 'quiz') {
+        state.discovered.add(id);
+        addScore(25);
+        playSuccessSound();
+        setStatusMessage(`¡Nuevo componente descubierto: ${comp.name}! (+25 Pts)`);
+      } else if (interactiveFeedback) {
+        playClickSound();
+        setStatusMessage(`Inspeccionando: ${comp.name} — ${comp.category}`);
+      }
+
+      // Actualizar Panel Derecho
+      document.getElementById('info-svg-container').innerHTML = comp.svg;
+      document.getElementById('info-category').textContent = comp.category;
+      document.getElementById('info-title').textContent = comp.name;
+      document.getElementById('info-description').textContent = comp.description;
+      document.getElementById('info-function').textContent = comp.func;
+      document.getElementById('info-importance').textContent = comp.importance;
+      document.getElementById('info-funfact').textContent = comp.funFact;
+
+      const discBadge = document.getElementById('info-discovered-badge');
+      if (state.discovered.has(id)) {
+        discBadge.textContent = '✓ EXPLORADO';
+        discBadge.className = 'text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700';
+      } else {
+        discBadge.textContent = 'PENDIENTE';
+        discBadge.className = 'text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-500';
+      }
+
+      renderQuickComponentList();
+      checkGamificationUnlocks();
+    }
+
+    function renderQuickComponentList() {
+      const container = document.getElementById('components-quick-list');
+      container.innerHTML = '';
+
+      COMPONENT_IDS.forEach((id) => {
+        const comp = HDD_COMPONENTS[id];
+        const isSelected = state.selectedComponent === id;
+        const isDisc = state.discovered.has(id);
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `flex items-center justify-between px-2.5 py-1.5 rounded-xl border text-left text-[11px] font-semibold transition-all cursor-pointer ${
+          isSelected
+            ? 'bg-sky-50 border-sky-500 text-sky-900 shadow-xs'
+            : 'bg-white border-slate-200 hover:bg-slate-50 text-slate-700'
+        }`;
+        btn.innerHTML = `
+          <span class="truncate pr-1">${comp.shortName}</span>
+          <span class="shrink-0 w-4 h-4 rounded-full flex items-center justify-center text-[10px] ${
+            isDisc ? 'bg-emerald-100 text-emerald-700 font-bold' : 'bg-slate-100 text-slate-400'
+          }">${isDisc ? '✓' : '•'}</span>
+        `;
+        btn.onclick = () => {
+          if (state.mode !== 'quiz') {
+            selectComponent(id, true);
+          }
+        };
+        container.appendChild(btn);
+      });
+
+      document.getElementById('discovered-counter-text').textContent = `${state.discovered.size}/7 descubiertos`;
+    }
+
+    // =========================================================================
+    // 8. CAMBIO DE MODOS DE JUEGO
+    // =========================================================================
+    function switchMode(newMode) {
+      playClickSound();
+      state.mode = newMode;
+
+      // Detener simulación si salimos del modo 4
+      if (newMode !== 'sim' && state.simRunning) {
+        toggleSimulation(false);
+      }
+
+      // Actualizar botones de navegación izquierda
+      const modeStyles = {
+        explore: { btn: 'nav-mode-explore', activeCls: 'bg-sky-50 border-sky-500 text-sky-900' },
+        assemble: { btn: 'nav-mode-assemble', activeCls: 'bg-orange-50 border-orange-500 text-orange-900' },
+        quiz: { btn: 'nav-mode-quiz', activeCls: 'bg-violet-50 border-violet-500 text-violet-900' },
+        sim: { btn: 'nav-mode-sim', activeCls: 'bg-emerald-50 border-emerald-500 text-emerald-900' }
+      };
+
+      Object.entries(modeStyles).forEach(([mKey, cfg]) => {
+        const el = document.getElementById(cfg.btn);
+        el.className = `mode-btn group flex items-center gap-2.5 p-2.5 rounded-xl border-2 text-left transition-all cursor-pointer ${
+          mKey === newMode ? `${cfg.activeCls} shadow-sm` : 'border-slate-200 bg-white hover:bg-slate-50'
+        }`;
+      });
+
+      // Mostrar/ocultar espacios de trabajo
+      const ws3d = document.getElementById('workspace-3d');
+      const wsAssemble = document.getElementById('workspace-assemble');
+      const overlayQuiz = document.getElementById('overlay-quiz');
+      const overlaySim = document.getElementById('overlay-sim');
+      const toolbar3d = document.getElementById('toolbar-3d-actions');
+
+      ws3d.classList.toggle('hidden', newMode === 'assemble');
+      wsAssemble.classList.toggle('hidden', newMode !== 'assemble');
+      overlayQuiz.classList.toggle('hidden', newMode !== 'quiz');
+      overlaySim.classList.toggle('hidden', newMode !== 'sim');
+      toolbar3d.classList.toggle('hidden', newMode === 'quiz' || newMode === 'assemble');
+
+      const statusModeEl = document.getElementById('status-mode-label');
+
+      if (newMode === 'explore') {
+        statusModeEl.textContent = 'MODO EXPLORACIÓN:';
+        setStatusMessage('Haz clic sobre cualquier componente del disco duro 3D para analizar su función.');
+        setTimeout(onWindowResize, 50);
+      } else if (newMode === 'assemble') {
+        statusModeEl.textContent = 'MODO MONTAJE:';
+        setStatusMessage('Arrastra cada pieza desde la bandeja derecha hacia su ranura técnica en el plano.');
+        initAssembleGame();
+      } else if (newMode === 'quiz') {
+        statusModeEl.textContent = 'MODO QUIZ 3D:';
+        if (state.exploded) toggleExplodedView(false);
+        setStatusMessage('Observa la pieza resaltada en 3D y selecciona la respuesta correcta.');
+        setTimeout(onWindowResize, 50);
+        startQuiz();
+      } else if (newMode === 'sim') {
+        statusModeEl.textContent = 'LABORATORIO SIMULACIÓN:';
+        if (state.exploded) toggleExplodedView(false);
+        setCameraPreset('iso');
+        setStatusMessage('Pulsa INICIAR SIMULACIÓN para observar el funcionamiento interno del HDD.');
+        setTimeout(onWindowResize, 50);
+      }
+    }
+
+    // =========================================================================
+    // 9. MODO 2: ARMA EL DISCO DURO (DRAG & DROP CON SOPORTE MOUSE Y TÁCTIL)
+    // =========================================================================
+    let activeDraggedId = null;
+
+    function initAssembleGame() {
+      const bank = document.getElementById('assemble-pieces-bank');
+      bank.innerHTML = '';
+
+      // Barajar componentes
+      const shuffled = [...COMPONENT_IDS].sort(() => Math.random() - 0.5);
+
+      shuffled.forEach((id) => {
+        if (state.assembledSet.has(id)) return;
+        const comp = HDD_COMPONENTS[id];
+        const card = document.createElement('div');
+        card.id = `drag-piece-${id}`;
+        card.draggable = true;
+        card.dataset.pieceId = id;
+        card.className = 'draggable-piece bg-slate-50 hover:bg-orange-50 border-2 border-slate-200 hover:border-orange-400 rounded-xl p-2.5 flex flex-col items-center text-center shadow-xs';
+        card.innerHTML = `
+          <div class="w-12 h-12 mb-1.5 pointer-events-none">${comp.svg}</div>
+          <span class="text-xs font-extrabold text-slate-800 leading-tight pointer-events-none">${comp.shortName}</span>
+          <span class="text-[9px] font-mono text-slate-400 mt-0.5 pointer-events-none">${comp.category}</span>
+        `;
+
+        // Eventos Drag & Drop nativos (Desktop)
+        card.addEventListener('dragstart', (e) => {
+          activeDraggedId = id;
+          e.dataTransfer.setData('text/plain', id);
+          card.classList.add('opacity-50');
+        });
+        card.addEventListener('dragend', () => {
+          card.classList.remove('opacity-50');
+        });
+
+        // Soporte táctil y clic directo para tablets/móviles
+        setupTouchDrag(card, id);
+
+        bank.appendChild(card);
+      });
+
+      // Configurar zonas de destino
+      document.querySelectorAll('.drop-zone').forEach((zone) => {
+        const targetId = zone.dataset.target;
+
+        // Si ya fue completada previamente, mantener estado visual
+        if (state.assembledSet.has(targetId)) {
+          markZoneCompleted(zone, targetId);
+        }
+
+        zone.ondragover = (e) => {
+          e.preventDefault();
+          if (!state.assembledSet.has(targetId)) {
+            zone.classList.add('drag-over');
+          }
+        };
+        zone.ondragleave = () => {
+          zone.classList.remove('drag-over');
+        };
+        zone.ondrop = (e) => {
+          e.preventDefault();
+          zone.classList.remove('drag-over');
+          const droppedId = e.dataTransfer.getData('text/plain') || activeDraggedId;
+          handlePieceDrop(droppedId, targetId, zone);
+        };
+      });
+
+      updateAssembleProgressUI();
+    }
+
+    function setupTouchDrag(card, id) {
+      let clone = null;
+
+      card.addEventListener('touchstart', (e) => {
+        if (state.assembledSet.has(id)) return;
+        activeDraggedId = id;
+        const touch = e.touches[0];
+        clone = card.cloneNode(true);
+        clone.style.position = 'fixed';
+        clone.style.width = `${card.offsetWidth}px`;
+        clone.style.zIndex = '100';
+        clone.style.opacity = '0.9';
+        clone.style.pointerEvents = 'none';
+        clone.style.left = `${touch.clientX - card.offsetWidth / 2}px`;
+        clone.style.top = `${touch.clientY - card.offsetHeight / 2}px`;
+        document.body.appendChild(clone);
+      }, { passive: true });
+
+      card.addEventListener('touchmove', (e) => {
+        if (!clone) return;
+        e.preventDefault();
+        const touch = e.touches[0];
+        clone.style.left = `${touch.clientX - clone.offsetWidth / 2}px`;
+        clone.style.top = `${touch.clientY - clone.offsetHeight / 2}px`;
+
+        document.querySelectorAll('.drop-zone').forEach((z) => z.classList.remove('drag-over'));
+        const elemBelow = document.elementFromPoint(touch.clientX, touch.clientY);
+        const zone = elemBelow ? elemBelow.closest('.drop-zone') : null;
+        if (zone && !state.assembledSet.has(zone.dataset.target)) {
+          zone.classList.add('drag-over');
+        }
+      }, { passive: false });
+
+      card.addEventListener('touchend', (e) => {
+        if (!clone) return;
+        const touch = e.changedTouches[0];
+        clone.remove();
+        clone = null;
+
+        document.querySelectorAll('.drop-zone').forEach((z) => z.classList.remove('drag-over'));
+        const elemBelow = document.elementFromPoint(touch.clientX, touch.clientY);
+        const zone = elemBelow ? elemBelow.closest('.drop-zone') : null;
+        if (zone) {
+          handlePieceDrop(id, zone.dataset.target, zone);
+        }
+      });
+    }
+
+    function handlePieceDrop(pieceId, targetId, zoneElement) {
+      if (!pieceId || state.assembledSet.has(targetId)) return;
+
+      const feedbackPill = document.getElementById('assemble-feedback-pill');
+      const pieceComp = HDD_COMPONENTS[pieceId];
+      const targetComp = HDD_COMPONENTS[targetId];
+
+      if (pieceId === targetId) {
+        // ¡Acierto!
+        state.assembledSet.add(pieceId);
+        markZoneCompleted(zoneElement, pieceId);
+
+        const bankItem = document.getElementById(`drag-piece-${pieceId}`);
+        if (bankItem) bankItem.remove();
+
+        selectComponent(pieceId, false);
+        addScore(30);
+        playSuccessSound();
+
+        feedbackPill.textContent = `✓ ¡Correcto! ${pieceComp.shortName} instalado`;
+        feedbackPill.className = 'text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200';
+        setStatusMessage(`¡Excelente! Has colocado ${pieceComp.name} en su ubicación correcta (+30 Pts).`);
+
+        updateAssembleProgressUI();
+
+        if (state.assembledSet.size === COMPONENT_IDS.length) {
+          document.getElementById('assemble-complete-banner').classList.remove('hidden');
+          if (!state.badges.technician) {
+            addScore(150);
+          }
+          checkGamificationUnlocks();
+        }
+      } else {
+        // Error con retroalimentación educativa
+        playErrorSound();
+        zoneElement.classList.add('error-shake');
+        setTimeout(() => zoneElement.classList.remove('error-shake'), 450);
+
+        feedbackPill.textContent = `✕ Posición incorrecta`;
+        feedbackPill.className = 'text-xs font-bold text-rose-700 bg-rose-50 px-2.5 py-0.5 rounded-full border border-rose-200';
+        setStatusMessage(`Orientación: "${pieceComp.shortName}" pertenece a [${pieceComp.category}], mientras que esta ranura requiere [${targetComp.category}].`);
+      }
+    }
+
+    function markZoneCompleted(zone, id) {
+      const comp = HDD_COMPONENTS[id];
+      zone.classList.add('completed');
+      zone.innerHTML = `
+        <div class="w-10 h-10 mb-1">${comp.svg}</div>
+        <div class="text-xs font-extrabold text-emerald-900 leading-tight">${comp.shortName}</div>
+        <span class="text-[9px] font-mono font-bold text-emerald-600">✓ ENSAMBLADO</span>
+      `;
+    }
+
+    function updateAssembleProgressUI() {
+      document.getElementById('assemble-progress-text').textContent = `${state.assembledSet.size}/7`;
+    }
+
+    function showAssembleHint() {
+      playClickSound();
+      const missing = COMPONENT_IDS.find((id) => !state.assembledSet.has(id));
+      if (!missing) return;
+      const comp = HDD_COMPONENTS[missing];
+      const zone = document.querySelector(`.drop-zone[data-target="${missing}"]`);
+      if (zone) {
+        zone.classList.add('drag-over');
+        setTimeout(() => zone.classList.remove('drag-over'), 1400);
+      }
+      setStatusMessage(`Pista: Busca la pieza "${comp.shortName}" (${comp.category}) y colócala en la ranura iluminada.`);
+    }
+
+    function resetAssembleGame() {
+      playClickSound();
+      state.assembledSet.clear();
+      document.getElementById('assemble-complete-banner').classList.add('hidden');
+      document.getElementById('assemble-feedback-pill').textContent = 'Listo para ensamblar';
+      document.getElementById('assemble-feedback-pill').className = 'text-xs font-semibold text-sky-700 bg-sky-50 px-2.5 py-0.5 rounded-full border border-sky-200';
+
+      // Restaurar textos originales de las zonas
+      const slotDescriptions = {
+        carcasa: ['1. Estructura Base', 'Chasis protector de aluminio'],
+        motor: ['2. Eje Central', 'Motor rotatorio de alta precisión'],
+        platos: ['3. Medio de Almacenamiento', 'Discos metálicos magnéticos'],
+        brazo: ['4. Posicionador Mecánico', 'Brazo móvil con bobina de voz'],
+        cabezal: ['5. Transductor Magnético', 'Punta de lectura y escritura'],
+        pcb: ['6. Control Electrónico', 'Placa lógica inferior con chips'],
+        sata: ['7. Interfaz Externa', 'Puertos de datos (7 pines) y energía (15 pines)']
+      };
+
+      document.querySelectorAll('.drop-zone').forEach((zone) => {
+        const id = zone.dataset.target;
+        zone.classList.remove('completed');
+        zone.innerHTML = `
+          <span class="text-[10px] font-mono uppercase text-slate-400 mb-1">${slotDescriptions[id][0]}</span>
+          <p class="text-[11px] font-semibold text-slate-600">${slotDescriptions[id][1]}</p>
+        `;
+      });
+
+      initAssembleGame();
+      setStatusMessage('Taller de ensamblaje reiniciado.');
+    }
+
+    // =========================================================================
+    // 10. MODO 3: IDENTIFICA EL COMPONENTE (QUIZ INTERACTIVO 3D)
+    // =========================================================================
+    function startQuiz() {
+      // Seleccionar 10 preguntas aleatorias del banco de 12
+      state.quizQuestions = [...QUIZ_BANK].sort(() => Math.random() - 0.5).slice(0, 10);
+      state.quizIndex = 0;
+      state.quizCorrectCount = 0;
+      state.quizAnswered = false;
+
+      document.getElementById('quiz-active-content').classList.remove('hidden');
+      document.getElementById('quiz-final-content').classList.add('hidden');
+
+      renderQuizQuestion();
+    }
+
+    function renderQuizQuestion() {
+      const q = state.quizQuestions[state.quizIndex];
+      state.quizAnswered = false;
+
+      // Resaltar en 3D la pieza objetivo y orientar cámara si es PCB o SATA
+      selectComponent(q.target, false);
+      if (q.target === 'pcb') setCameraPreset('bottom');
+      else if (q.target === 'sata') setCameraPreset('sata');
+      else setCameraPreset('iso');
+
+      document.getElementById('quiz-progress-badge').textContent = `Pregunta ${state.quizIndex + 1}/10`;
+      document.getElementById('quiz-progress-bar').style.width = `${((state.quizIndex + 1) / 10) * 100}%`;
+      document.getElementById('quiz-question-text').textContent = q.question;
+      document.getElementById('quiz-score-label').textContent = `Aciertos: ${state.quizCorrectCount}`;
+      document.getElementById('quiz-feedback-box').classList.add('hidden');
+      document.getElementById('btn-quiz-next').classList.add('hidden');
+
+      const optionsContainer = document.getElementById('quiz-options-container');
+      optionsContainer.innerHTML = '';
+
+      const letters = ['A', 'B', 'C', 'D'];
+      q.options.forEach((optText, idx) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'quiz-opt-btn w-full text-left px-3 py-2 rounded-xl border border-slate-200 hover:border-violet-400 hover:bg-violet-50 text-xs font-semibold text-slate-700 flex items-center gap-2.5 transition-all cursor-pointer';
+        btn.innerHTML = `
+          <span class="w-5 h-5 rounded-md bg-slate-100 text-slate-700 font-mono font-bold text-[11px] flex items-center justify-center shrink-0">${letters[idx]}</span>
+          <span>${optText}</span>
+        `;
+        btn.onclick = () => submitQuizAnswer(idx);
+        optionsContainer.appendChild(btn);
+      });
+    }
+
+    function submitQuizAnswer(selectedIdx) {
+      if (state.quizAnswered) return;
+      state.quizAnswered = true;
+
+      const q = state.quizQuestions[state.quizIndex];
+      const isCorrect = selectedIdx === q.correct;
+      const optionButtons = document.querySelectorAll('.quiz-opt-btn');
+
+      optionButtons.forEach((btn, idx) => {
+        btn.disabled = true;
+        btn.classList.remove('hover:border-violet-400', 'hover:bg-violet-50');
+        if (idx === q.correct) {
+          btn.classList.add('bg-emerald-50', 'border-emerald-500', 'text-emerald-900');
+          btn.querySelector('span').className = 'w-5 h-5 rounded-md bg-emerald-600 text-white font-mono font-bold text-[11px] flex items-center justify-center shrink-0';
+        } else if (idx === selectedIdx && !isCorrect) {
+          btn.classList.add('bg-rose-50', 'border-rose-500', 'text-rose-900');
+          btn.querySelector('span').className = 'w-5 h-5 rounded-md bg-rose-600 text-white font-mono font-bold text-[11px] flex items-center justify-center shrink-0';
+        } else {
+          btn.classList.add('opacity-50');
+        }
+      });
+
+      const fbBox = document.getElementById('quiz-feedback-box');
+      fbBox.classList.remove('hidden');
+
+      if (isCorrect) {
+        state.quizCorrectCount++;
+        addScore(35);
+        playSuccessSound();
+        fbBox.className = 'p-2.5 rounded-xl text-xs mb-3 border bg-emerald-50 border-emerald-200 text-emerald-900';
+        fbBox.innerHTML = `<strong>¡Correcto! (+35 Pts)</strong> ${q.explanation}`;
+        setStatusMessage('¡Respuesta correcta! Excelente dominio del hardware.');
+      } else {
+        playErrorSound();
+        fbBox.className = 'p-2.5 rounded-xl text-xs mb-3 border bg-rose-50 border-rose-200 text-rose-900';
+        fbBox.innerHTML = `<strong>Respuesta incorrecta.</strong> ${q.explanation}`;
+        setStatusMessage('Revisa la explicación en la tarjeta del cuestionario.');
+      }
+
+      document.getElementById('quiz-score-label').textContent = `Aciertos: ${state.quizCorrectCount}`;
+      const nextBtn = document.getElementById('btn-quiz-next');
+      nextBtn.classList.remove('hidden');
+      nextBtn.textContent = state.quizIndex === 9 ? 'Ver Resultados →' : 'Siguiente →';
+    }
+
+    function nextQuizQuestion() {
+      playClickSound();
+      if (state.quizIndex < 9) {
+        state.quizIndex++;
+        renderQuizQuestion();
+      } else {
+        finishQuiz();
+      }
+    }
+
+    function finishQuiz() {
+      document.getElementById('quiz-active-content').classList.add('hidden');
+      document.getElementById('quiz-final-content').classList.remove('hidden');
+
+      const passed = state.quizCorrectCount >= 7;
+      document.getElementById('quiz-final-summary').innerHTML = `
+        Has acertado <strong>${state.quizCorrectCount} de 10</strong> preguntas (${state.quizCorrectCount * 10}%).
+        ${passed ? '<br><span class="text-emerald-600 font-bold">¡Has desbloqueado la medalla EXPERTO HDD!</span>' : '<br><span class="text-amber-600">Necesitas al menos 7 aciertos para obtener la medalla.</span>'}
+      `;
+
+      if (passed && !state.badges.expert) {
+        addScore(150);
+      }
+      checkGamificationUnlocks();
+    }
+
+    // =========================================================================
+    // 11. MODO 4: LABORATORIO DE FUNCIONAMIENTO (SIMULACIÓN EN VIVO)
+    // =========================================================================
+    function toggleSimulation(forceState = null) {
+      playClickSound();
+      state.simRunning = forceState !== null ? forceState : !state.simRunning;
+
+      const btn = document.getElementById('btn-toggle-sim');
+      const btnTxt = document.getElementById('btn-toggle-sim-text');
+      const statusDot = document.getElementById('sim-status-dot');
+      const stateTag = document.getElementById('sim-state-tag');
+
+      if (state.simRunning) {
+        btnTxt.textContent = 'DETENER SIMULACIÓN';
+        btn.classList.remove('bg-emerald-600', 'hover:bg-emerald-700');
+        btn.classList.add('bg-rose-600', 'hover:bg-rose-700');
+        statusDot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping';
+        stateTag.textContent = 'OPERATIVO 7200 RPM';
+        stateTag.className = 'font-mono text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-700';
+
+        setMotorHum(true);
+        updateSimCaption();
+
+        if (!state.simCompleted) {
+          state.simCompleted = true;
+          addScore(100);
+          checkGamificationUnlocks();
+        }
+        setStatusMessage('Simulación activa: observa el giro de los platos, el brazo actuador y el pulso de datos hacia SATA.');
+      } else {
+        btnTxt.textContent = 'INICIAR SIMULACIÓN';
+        btn.classList.remove('bg-rose-600', 'hover:bg-rose-700');
+        btn.classList.add('bg-emerald-600', 'hover:bg-emerald-700');
+        statusDot.className = 'w-2.5 h-2.5 rounded-full bg-slate-400';
+        stateTag.textContent = 'EN REPOSO';
+        stateTag.className = 'font-mono text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-600';
+
+        setMotorHum(false);
+        document.getElementById('sim-telemetry-rpm').textContent = '0 RPM';
+        document.getElementById('sim-telemetry-track').textContent = 'PARKED';
+        document.getElementById('sim-telemetry-rate').textContent = '0 MB/s';
+        if (headGlowMesh) headGlowMesh.material.opacity = 0;
+        dataPulseParticles.forEach((p) => (p.mesh.material.opacity = 0));
+        setStatusMessage('Simulación detenida: el brazo actuador regresa a la zona de estacionamiento.');
+      }
+    }
+
+    function setSimOperation(op) {
+      playClickSound();
+      state.simOp = op;
+
+      document.querySelectorAll('.sim-op-btn').forEach((b) => {
+        b.className = 'sim-op-btn py-1.5 px-2 rounded-lg text-[11px] font-bold border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 cursor-pointer';
+      });
+
+      const activeBtn = document.getElementById(`sim-op-${op}`);
+      if (op === 'read') {
+        activeBtn.className = 'sim-op-btn py-1.5 px-2 rounded-lg text-[11px] font-bold border-2 border-sky-500 bg-sky-50 text-sky-800 cursor-pointer';
+      } else if (op === 'write') {
+        activeBtn.className = 'sim-op-btn py-1.5 px-2 rounded-lg text-[11px] font-bold border-2 border-orange-500 bg-orange-50 text-orange-800 cursor-pointer';
+      } else {
+        activeBtn.className = 'sim-op-btn py-1.5 px-2 rounded-lg text-[11px] font-bold border-2 border-violet-500 bg-violet-50 text-violet-800 cursor-pointer';
+      }
+
+      updateSimCaption();
+    }
+
+    function updateSimCaption() {
+      const caption = document.getElementById('sim-educational-caption');
+      if (state.simOp === 'read') {
+        caption.innerHTML = '<strong class="text-sky-700">LECTURA DE DATOS:</strong> El cabezal detecta los cambios magnéticos del plato giratorio y envía impulsos eléctricos hacia el PCB y el conector SATA.';
+      } else if (state.simOp === 'write') {
+        caption.innerHTML = '<strong class="text-orange-700">ESCRITURA DE DATOS:</strong> Los datos entran por el puerto SATA, pasan por la caché del PCB y el cabezal magnetiza nuevos sectores en el plato.';
+      } else {
+        caption.innerHTML = '<strong class="text-violet-700">BÚSQUEDA ALEATORIA (SEEK):</strong> La bobina de voz desplaza rápidamente el brazo actuador entre pistas exteriores e interiores.';
+      }
+    }
+
+    // =========================================================================
+    // 12. SISTEMA DE GAMIFICACIÓN, PUNTUACIÓN Y MEDALLAS
+    // =========================================================================
+    function addScore(points) {
+      state.score += points;
+      document.getElementById('total-score').textContent = `${state.score} Pts`;
+      document.getElementById('modal-total-score').textContent = `${state.score} Pts`;
+    }
+
+    function checkGamificationUnlocks() {
+      let newlyUnlocked = false;
+
+      // 1. Explorador (7/7 componentes)
+      document.getElementById('badge-sub-explorer').textContent = `${state.discovered.size}/7 piezas`;
+      if (state.discovered.size >= 7 && !state.badges.explorer) {
+        state.badges.explorer = true;
+        newlyUnlocked = true;
+        unlockBadgeUI('explorer', 'Completado');
+      }
+
+      // 2. Técnico (Montaje completado)
+      if (state.assembledSet.size >= 7 && !state.badges.technician) {
+        state.badges.technician = true;
+        newlyUnlocked = true;
+        unlockBadgeUI('technician', 'Completado');
+      }
+
+      // 3. Experto HDD (Quiz >= 7/10)
+      if (state.quizCorrectCount >= 7 && !state.badges.expert) {
+        state.badges.expert = true;
+        newlyUnlocked = true;
+        unlockBadgeUI('expert', `${state.quizCorrectCount}/10`);
+      }
+
+      // 4. Ingeniero Digital (Todas las actividades completadas)
+      const completedActivities = [
+        state.badges.explorer,
+        state.badges.technician,
+        state.badges.expert,
+        state.simCompleted
+      ].filter(Boolean).length;
+
+      document.getElementById('badge-sub-engineer').textContent = `${completedActivities}/4 logros`;
+
+      if (completedActivities === 4 && !state.badges.engineer) {
+        state.badges.engineer = true;
+        newlyUnlocked = true;
+        addScore(200);
+        unlockBadgeUI('engineer', 'Certificado');
+        document.getElementById('engineer-certificate-banner').classList.remove('hidden');
+        setTimeout(() => openAchievementsModal(), 900);
+      }
+
+      // Calcular progreso global ponderado
+      const expRatio = state.discovered.size / 7;
+      const asmRatio = state.assembledSet.size / 7;
+      const quizRatio = state.badges.expert ? 1 : Math.min(state.quizCorrectCount / 7, 0.9);
+      const simRatio = state.simCompleted ? 1 : 0;
+
+      const totalPercent = Math.round(((expRatio + asmRatio + quizRatio + simRatio) / 4) * 100);
+      document.getElementById('global-progress-bar').style.width = `${totalPercent}%`;
+      document.getElementById('global-progress-text').textContent = `${totalPercent}%`;
+      document.getElementById('modal-total-progress').textContent = `${totalPercent}%`;
+
+      const badgeCount = Object.values(state.badges).filter(Boolean).length;
+      document.getElementById('badge-count-pill').textContent = `${badgeCount}/4`;
+
+      if (newlyUnlocked) {
+        playBadgeSound();
+      }
+    }
+
+    function unlockBadgeUI(badgeKey, subLabel) {
+      const card = document.getElementById(`badge-card-${badgeKey}`);
+      if (card) {
+        card.classList.remove('opacity-55');
+        card.classList.add('border-emerald-400', 'bg-emerald-50/40', 'shadow-xs');
+      }
+      const subEl = document.getElementById(`badge-sub-${badgeKey}`);
+      if (subEl) {
+        subEl.textContent = subLabel;
+        subEl.className = 'text-[9px] font-mono font-bold text-emerald-600';
+      }
+
+      const modalCard = document.getElementById(`modal-badge-${badgeKey}`);
+      if (modalCard) {
+        modalCard.classList.remove('border-slate-200', 'bg-slate-50');
+        modalCard.classList.add('border-emerald-400', 'bg-emerald-50/60');
+        const tag = modalCard.querySelector('.status-tag');
+        if (tag) {
+          tag.textContent = '✓ DESBLOQUEADO';
+          tag.className = 'status-tag inline-block mt-1 text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-600 text-white';
+        }
+      }
+    }
+
+    // =========================================================================
+    // 13. MODALES Y BARRA DE ESTADO
+    // =========================================================================
+    function setStatusMessage(msg) {
+      document.getElementById('status-bar-message').textContent = msg;
+    }
+
+    function openHelpModal() {
+      playClickSound();
+      document.getElementById('modal-help').classList.remove('hidden');
+    }
+    function closeHelpModal() {
+      playClickSound();
+      document.getElementById('modal-help').classList.add('hidden');
+    }
+
+    function openAchievementsModal() {
+      playClickSound();
+      document.getElementById('modal-achievements').classList.remove('hidden');
+    }
+    function closeAchievementsModal() {
+      playClickSound();
+      document.getElementById('modal-achievements').classList.add('hidden');
+    }
+
+    function openResetModal() {
+      playClickSound();
+      document.getElementById('modal-reset').classList.remove('hidden');
+    }
+    function closeResetModal() {
+      playClickSound();
+      document.getElementById('modal-reset').classList.add('hidden');
+    }
+
+    function confirmFullReset() {
+      playClickSound();
+      closeResetModal();
+
+      if (state.simRunning) toggleSimulation(false);
+
+      state.discovered = new Set(['platos']);
+      state.score = 0;
+      state.simCompleted = false;
+      state.quizCorrectCount = 0;
+      state.badges = { explorer: false, technician: false, expert: false, engineer: false };
+
+      document.getElementById('total-score').textContent = '0 Pts';
+      document.getElementById('modal-total-score').textContent = '0 Pts';
+      document.getElementById('engineer-certificate-banner').classList.add('hidden');
+
+      ['explorer', 'technician', 'expert', 'engineer'].forEach((k) => {
+        const card = document.getElementById(`badge-card-${k}`);
+        card.classList.add('opacity-55');
+        card.classList.remove('border-emerald-400', 'bg-emerald-50/40', 'shadow-xs');
+
+        const mCard = document.getElementById(`modal-badge-${k}`);
+        mCard.classList.add('border-slate-200', 'bg-slate-50');
+        mCard.classList.remove('border-emerald-400', 'bg-emerald-50/60');
+        const tag = mCard.querySelector('.status-tag');
+        tag.textContent = 'BLOQUEADO';
+        tag.className = 'status-tag inline-block mt-1 text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-slate-200 text-slate-600';
+      });
+
+      document.getElementById('badge-sub-technician').textContent = 'Pendiente';
+      document.getElementById('badge-sub-technician').className = 'text-[9px] font-mono text-slate-400';
+      document.getElementById('badge-sub-expert').textContent = 'Pendiente';
+      document.getElementById('badge-sub-expert').className = 'text-[9px] font-mono text-slate-400';
+
+      resetAssembleGame();
+      selectComponent('platos', false);
+      checkGamificationUnlocks();
+      switchMode('explore');
+      setCameraPreset('iso');
+      setStatusMessage('Progreso del laboratorio reiniciado correctamente.');
+    }
+
+    // =========================================================================
+    // 14. BUCLE PRINCIPAL DE ANIMACIÓN 3D
+    // =========================================================================
+    let telemetryTick = 0;
+
+    function animate(time) {
+      requestAnimationFrame(animate);
+
+      // 1. Interpolación suave de presets de cámara
+      if (targetCameraPos && targetControlsTarget) {
+        camera.position.lerp(targetCameraPos, 0.08);
+        controls.target.lerp(targetControlsTarget, 0.08);
+        if (camera.position.distanceTo(targetCameraPos) < 0.05) {
+          targetCameraPos = null;
+          targetControlsTarget = null;
+        }
+      }
+
+      // 2. Animación suave de Vista Explosionada
+      const targetExplode = state.exploded ? 1 : 0;
+      explodeProgress += (targetExplode - explodeProgress) * 0.1;
+      COMPONENT_IDS.forEach((id) => {
+        const comp = HDD_COMPONENTS[id];
+        const group = componentGroups[id];
+        if (group) {
+          group.position.set(
+            comp.explodeOffset[0] * explodeProgress,
+            comp.explodeOffset[1] * explodeProgress,
+            comp.explodeOffset[2] * explodeProgress
+          );
+        }
+      });
+
+      // 3. Animación de Simulación (Modo 4)
+      if (state.simRunning) {
+        state.simRpm = Math.min(7200, state.simRpm + 180);
+        if (plattersSpinGroup) {
+          plattersSpinGroup.rotation.y += 0.24;
+        }
+
+        // Oscilación del brazo actuador según operación
+        if (actuatorPivotGroup) {
+          if (state.simOp === 'seek') {
+            actuatorPivotGroup.rotation.y = 0.18 + Math.sin(time * 0.012) * 0.34;
+          } else {
+            actuatorPivotGroup.rotation.y = 0.22 + Math.sin(time * 0.0045) * 0.22;
+          }
+        }
+
+        // Pulso luminoso del cabezal y partículas de flujo de datos
+        const isWrite = state.simOp === 'write';
+        const pulseColor = isWrite ? 0xf97316 : 0x0284c7;
+        if (headGlowMesh) {
+          headGlowMesh.material.color.setHex(pulseColor);
+          headGlowMesh.material.opacity = 0.55 + Math.sin(time * 0.025) * 0.4;
+        }
+
+        // Ruta conceptual entre cabezal -> PCB -> Conector SATA
+        const pStart = new THREE.Vector3(0.2, 0.55, -0.2);
+        const pMid = new THREE.Vector3(0.1, -0.18, 0.8);
+        const pEnd = new THREE.Vector3(-0.7, -0.05, 2.55);
+
+        dataPulseParticles.forEach((p) => {
+          p.progress = (p.progress + 0.018) % 1;
+          const t = isWrite ? 1 - p.progress : p.progress;
+          p.mesh.material.color.setHex(pulseColor);
+          p.mesh.material.opacity = 0.9;
+          if (t < 0.5) {
+            p.mesh.position.lerpVectors(pStart, pMid, t * 2);
+          } else {
+            p.mesh.position.lerpVectors(pMid, pEnd, (t - 0.5) * 2);
+          }
+        });
+
+        // Actualizar números de telemetría cada ~12 frames
+        telemetryTick++;
+        if (telemetryTick % 12 === 0) {
+          const trackNum = Math.floor(Math.abs(Math.sin(time * 0.003)) * 16383);
+          const rate = state.simOp === 'seek' ? 68 : (145 + Math.floor(Math.random() * 35));
+          document.getElementById('sim-telemetry-rpm').textContent = `${state.simRpm} RPM`;
+          document.getElementById('sim-telemetry-track').textContent = `CYL ${trackNum}`;
+          document.getElementById('sim-telemetry-rate').textContent = `${rate} MB/s`;
+        }
+      } else {
+        // Desaceleración suave al detener
+        if (state.simRpm > 0) {
+          state.simRpm = Math.max(0, state.simRpm - 250);
+          if (plattersSpinGroup) plattersSpinGroup.rotation.y += (state.simRpm / 7200) * 0.24;
+        }
+        if (actuatorPivotGroup) {
+          actuatorPivotGroup.rotation.y += (-0.22 - actuatorPivotGroup.rotation.y) * 0.08;
+        }
+      }
+      // 4. Resaltado de piezas, controles y proyección de etiquetas
+      updateMeshHighlights(time);
+      controls.update();
+      updateFloatingLabels();
+
+      renderer.render(scene, camera);
+    }
+
+    // =========================================================================
+    // 15. INICIALIZACIÓN AL CARGAR LA VENTANA
+    // =========================================================================
+    window.addEventListener('DOMContentLoaded', () => {
+      initThreeJS();
+      checkGamificationUnlocks();
+      requestAnimationFrame(animate);
+    });
+  </script>
+</body>
+</html>
